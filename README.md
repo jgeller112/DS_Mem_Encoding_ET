@@ -38,6 +38,7 @@ The webcam needs http://localhost or https.
 | `pid` | (asked) | username; skips the username screen |
 | `mouse=1` | off | no webcam; the mouse stands in for gaze (testing) |
 | `debug=1` | off | gaze dot, camera diagnostics, summary at the end |
+| `manual=1` | off | researcher-paced calibration: each animal waits for **Space**/Enter or a click (e.g. via Zoom remote control) |
 | `skipvideos=1` | off | Continue is active while videos play (piloting) |
 | `duration` | 5000 | picture duration (ms) |
 | `fixation` | 1000 | fixation cross before each picture (ms; 0 = none) |
@@ -53,6 +54,14 @@ Quick pilot without a webcam: `?pid=TEST&mouse=1&skipvideos=1&save=local`
 - `encoding`: `composite_image`, `background`, `object`, `condition`, `emotion` (neg/neu), `object_side`,
   `block`, `encoding_trial`, `image_rect` (picture position in px), `gaze_data` (`[{x, y, t}]`, px, t in ms from
   picture onset), `n_gaze_samples`, `prop_on_image`, `saccade_timing`.
+- **Left/right ROIs** (screen halves, split at `roi_midline_x`), on every `encoding` row:
+  `left_ms`, `right_ms`, `offscreen_ms`, `lost_ms`, `prop_tracked`, `prop_left`, `prop_right`,
+  `object_side_ms`, `other_side_ms`, `prop_object_side`, `object_minus_other_ms`,
+  `first_side` (ignoring the central 5% band), `first_side_latency_ms`, `first_look_object_side`,
+  `latency_to_object_side_ms`, `side_switches`, `valid_trial` (≥50% of the 5 s tracked), and `interest` / `interest_rt`.
+  Looking time = time from each gaze sample to the next, capped at 100 ms, so tracking dropouts aren't counted (see `js/gaze-measures.js`).
+- **Summary** on the `end` row: `gaze_summary` (valid trials, overall and by emotion, object side, condition and interest),
+  plus `mean_prop_object_side`, `mean_prop_object_side_neg`, `mean_prop_object_side_neu`, `mean_prop_left`, `n_valid_trials`.
 - `encoding_interest` / `practice_interest`: `interest` (yes/no), `rt`, plus the same item columns.
 - `calibration` / `validation` (`calibration_round`, `attempt`): `median_error_px`, `median_error_viewport`,
   `percent_in_roi`, `raw_gaze`, `samples_per_sec`. Final drift check: `validation_end`.

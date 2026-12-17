@@ -7,6 +7,10 @@
  *   mode "validate":  at each point, records live gaze and reports accuracy
  *                     (median_error_px, median_error_viewport, percent_in_roi, raw_gaze ...).
  *
+ * manual_advance: each animal waits until the researcher presses Space/Enter (or clicks the
+ * animal), e.g. over Zoom remote control, once they can see the participant is looking at it.
+ * Recording starts at that moment (after manual_delay ms).
+ *
  * gaze_source "mouse" skips the tracker (calibration only animates; validation measures the
  * pointer), so the whole experiment can be tested without a webcam.
  */
@@ -54,6 +58,10 @@ var jsPsychAnimalCalibration = (function (jspsych) {
       lambda: { type: P.FLOAT, default: null },
       /** Discard earlier calibration points before starting. */
       clear_previous: { type: P.BOOL, default: true },
+      /** Researcher advances each point (Space / Enter / click on the animal) instead of a timer. */
+      manual_advance: { type: P.BOOL, default: false },
+      /** Manual mode: wait this long after the key press before recording. */
+      manual_delay: { type: P.INT, default: 200 },
       processing_message: { type: P.HTML_STRING, default: "Just a moment…" },
     },
     data: {
@@ -75,6 +83,8 @@ var jsPsychAnimalCalibration = (function (jspsych) {
       median_error_viewport: { type: P.FLOAT },
       samples_per_sec: { type: P.FLOAT },
       error: { type: P.STRING },
+      manual_advance: { type: P.BOOL },
+      manual_wait_ms: { type: P.INT, array: true },
       rt: { type: P.INT },
     },
   };
@@ -157,6 +167,7 @@ var jsPsychAnimalCalibration = (function (jspsych) {
       raf = requestAnimationFrame(drawDot);
 
       // ----- results -----
+      const manualWait = [];
       const shown = [], pointsPx = [], framesPerPoint = [], failedPoints = [], rawGaze = [], pending = [];
       let fit = null;
       let errorText = null;
@@ -210,7 +221,31 @@ var jsPsychAnimalCalibration = (function (jspsych) {
           if (trial.sound) pop(440 + 40 * (i % 6));
           await sleep(350);
           el.classList.add("hold");
-          await sleep(Math.max(0, trial.settle_duration - 350));
+          if (trial.manual_advance) {
+            // Wait for the researcher: Space or Enter, or a click on the animal.
+            const waitStart = performance.now();
+            await new Promise((resolve) => {
+              let listener = null;
+              const go = () => {
+                if (listener) jsPsych.pluginAPI.cancelKeyboardResponse(listener);
+                el.removeEventListener("pointerdown", go);
+                resolve();
+              };
+              listener = jsPsych.pluginAPI.getKeyboardResponse({
+                callback_function: go,
+                valid_responses: [" ", "Enter"],
+                rt_method: "performance",
+                persist: false,
+                allow_held_key: false,
+              });
+              el.style.cursor = "pointer";
+              el.addEventListener("pointerdown", go);
+            });
+            manualWait.push(Math.round(performance.now() - waitStart));
+            await sleep(trial.manual_delay);
+          } else {
+            await sleep(Math.max(0, trial.settle_duration - 350));
+          }
 
           if (calibrating) {
             if (ext) {
@@ -259,6 +294,8 @@ var jsPsychAnimalCalibration = (function (jspsych) {
           viewport_width: W,
           viewport_height: H,
           error: errorText,
+          manual_advance: trial.manual_advance,
+          manual_wait_ms: manualWait,
           rt: Math.round(performance.now() - t0),
         };
         if (calibrating) {

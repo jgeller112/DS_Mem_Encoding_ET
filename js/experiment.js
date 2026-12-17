@@ -20,6 +20,7 @@
  *   pid=ID         username (skips the username screen; otherwise participants type one in)
  *   mouse=1        no webcam: mouse pointer stands in for gaze (testing)
  *   debug=1        show the gaze dot, camera diagnostics and a summary at the end
+ *   manual=1       researcher-paced calibration: each animal waits for Space/Enter (e.g. over Zoom remote control)
  *   skipvideos=1   Continue button is active while videos play (piloting)
  *   duration=ms    picture duration (default 5000)
  *   fixation=ms    fixation cross before each picture (default 1000; 0 = none)
@@ -53,6 +54,7 @@ const VIDEOS = {
     mouse: flag("mouse", false),
     debug: flag("debug", false),
     skipVideos: flag("skipvideos", false),
+    manual: flag("manual", false),
     timesync: flag("timesync", true),
     fullscreen: flag("fullscreen", true),
     imageMs: num("duration", 5000),
@@ -94,6 +96,7 @@ const VIDEOS = {
   jsPsych.data.addProperties({
     list: LIST_FILE,
     gaze_source: GAZE,
+    calibration_mode: CONFIG.manual ? "manual" : "auto",
     save_mode: USE_PIPE ? "datapipe" : "local",
     url_params: window.location.search,
   });
@@ -192,6 +195,8 @@ const VIDEOS = {
         const g = data.gaze_data || [];
         data.n_gaze_samples = g.length;
         data.prop_on_image = R && g.length ? g.filter((s) => s.x >= R.left && s.x <= R.right && s.y >= R.top && s.y <= R.bottom).length / g.length : null;
+        // Left/right screen-half ROIs: looking time per side, relative to the object's side, first look, etc.
+        Object.assign(data, GazeMeasures.sideStats(g, window.innerWidth, window.innerHeight, CONFIG.imageMs, data.object_side));
       },
     };
   }
@@ -209,13 +214,27 @@ const VIDEOS = {
         if (phase === "encoding") {
           data.block = block;
           data.encoding_trial = encodingCount;
+          // Also store the answer on the picture's own row, so one row has gaze + interest.
+          const pic = jsPsych.data.get().filter({ phase: "encoding", encoding_trial: encodingCount }).values()[0];
+          if (pic) {
+            pic.interest = data.interest;
+            pic.interest_rt = data.rt;
+          }
         } else data.practice_trial = practiceCount;
       },
     };
   }
 
   // ----- eye tracking: setup, calibration, validation -----
-  const animalBase = { type: jsPsychAnimalCalibration, gaze_source: GAZE, show_gaze: CONFIG.debug };
+  const animalBase = { type: jsPsychAnimalCalibration, gaze_source: GAZE, show_gaze: CONFIG.debug, manual_advance: CONFIG.manual };
+  // Wording that depends on who paces the calibration.
+  const untilGone = CONFIG.manual
+    ? "until the researcher moves on to the next animal"
+    : "until it disappears";
+  const researcherNote = CONFIG.manual
+    ? `<p class="note"><strong>The researcher will guide you.</strong> They will tell you which animal to look at, and each animal
+       stays on the screen until the researcher moves on. You don't need to press anything.</p>`
+    : "";
   let calibrationRound = 0;
 
   function calibrationBlock() {
@@ -231,9 +250,9 @@ const VIDEOS = {
           <p>The animals are back. Same as before:</p>
           <ol class="big-steps">
             <li>Sit the same way as before: centered, about an arm's length from the screen.</li>
-            <li>Look at the <span class="red-dot"></span> <strong>red dot</strong> on each animal until it disappears.</li>
+            <li>Look at the <span class="red-dot"></span> <strong>red dot</strong> on each animal ${untilGone}.</li>
             <li>Move <strong>only your eyes</strong>. Keep your head still.</li>
-          </ol>`, "center"),
+          </ol>${researcherNote}`, "center"),
         choices: ["Start"],
         data: { phase: "recalibration_reminder", calibration_round: round },
       });
@@ -252,7 +271,7 @@ const VIDEOS = {
               <ul class="checklist">
                 <li>💡 Light on your face (no bright window behind you)</li>
                 <li>📏 About an arm's length from the screen, face in the middle</li>
-                <li>👀 Keep your eyes on the red dot until the animal disappears</li>
+                <li>👀 Keep your eyes on the red dot ${untilGone}</li>
                 <li>🧍 Keep your head still. Move only your eyes.</li>
               </ul>`, "center"),
             choices: ["Try again"],
@@ -344,19 +363,19 @@ const VIDEOS = {
         </div>
         <p>Animals will pop up <strong>one at a time</strong> in different places on the screen.</p>
         <p><strong>Look right at the <span class="red-dot"></span> red dot</strong> in the middle of each animal and
-        <strong>keep looking at it until the animal disappears</strong>. Then look for the next one.</p>`, "center"),
+        <strong>keep looking at it ${untilGone}</strong>. Then look for the next one.</p>${researcherNote}`, "center"),
       page(`
         <p class="kicker">Calibration · step 4 of 4</p>
         <h1>A few simple rules</h1>
         <div class="dodont">
           <div><h3>✅ Do</h3><ul>
             <li>Move <strong>only your eyes</strong></li>
-            <li>Keep looking at the red dot until the animal is gone</li>
+            <li>Keep looking at the red dot ${untilGone}</li>
             <li>Keep your head still</li>
           </ul></div>
           <div><h3>❌ Don't</h3><ul>
             <li>Move your head or lean in</li>
-            <li>Click or press keys (it moves on by itself)</li>
+            <li>Click or press keys (${CONFIG.manual ? "the researcher moves it on" : "it moves on by itself"})</li>
             <li>Look away or talk</li>
           </ul></div>
         </div>
@@ -532,7 +551,7 @@ const VIDEOS = {
         timeline.push({
           type: jsPsychHtmlButtonResponse,
           stimulus: page(`<div class="friends">🐶🐱🐼</div><h2>Almost done!</h2>
-            <p>Follow the animals one last time. Look at the red dot on each one.</p>`, "center"),
+            <p>Follow the animals one last time. Look at the red dot on each one.</p>${researcherNote}`, "center"),
           choices: ["Start"],
           data: { phase: "drift_intro" },
         });
@@ -569,6 +588,17 @@ const VIDEOS = {
         ["Interested (👍)", `${interest.filter((d) => d.interest === "yes").length} of ${interest.length}`],
         ["Mean gaze samples / picture", enc.length ? Math.round(enc.reduce((a, d) => a + (d.n_gaze_samples || 0), 0) / enc.length) : "n/a"],
         ["Mean proportion of gaze on picture", onImg.length ? (onImg.reduce((a, b) => a + b, 0) / onImg.length).toFixed(2) : "n/a"],
+        ...(() => {
+          const s = GazeMeasures.summarize(enc);
+          const f = (v) => (v == null ? "n/a" : v.toFixed(2));
+          return [
+            ["Valid trials (≥50% tracked)", `${s.n_valid_trials} of ${s.n_trials}`],
+            ["Looking time on object side (prop.)", f(s.overall.mean_prop_object_side)],
+            ["… negative objects", f(s.by_emotion.neg && s.by_emotion.neg.mean_prop_object_side)],
+            ["… neutral objects", f(s.by_emotion.neu && s.by_emotion.neu.mean_prop_object_side)],
+            ["Looking time on left half (prop.)", f(s.overall.mean_prop_left)],
+          ];
+        })(),
         ...vals.map((v) => [`Validation (round ${v.calibration_round}, try ${v.attempt})`, pct(v.median_error_viewport)]),
       ];
       if (ve) rowsHtml.push(["Validation at end", pct(ve.median_error_viewport)]);
@@ -580,7 +610,15 @@ const VIDEOS = {
     },
     choices: [USE_PIPE ? "Finish" : "Download data"],
     data: { phase: "end" },
-    on_finish: () => {
+    on_finish: (data) => {
+      // Participant-level gaze summary (valid encoding trials), saved on this row.
+      const s = GazeMeasures.summarize(jsPsych.data.get().filter({ phase: "encoding" }).values());
+      data.gaze_summary = s;
+      data.n_valid_trials = s.n_valid_trials;
+      data.mean_prop_object_side = s.overall.mean_prop_object_side;
+      data.mean_prop_object_side_neg = s.by_emotion.neg ? s.by_emotion.neg.mean_prop_object_side : null;
+      data.mean_prop_object_side_neu = s.by_emotion.neu ? s.by_emotion.neu.mean_prop_object_side : null;
+      data.mean_prop_left = s.overall.mean_prop_left;
       if (!USE_PIPE) save();
     },
   });
