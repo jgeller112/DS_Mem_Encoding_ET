@@ -4,8 +4,11 @@ body {
   color: #222;
 }
 
+/* larger text everywhere (jsPsych default is 18px) */
+.jspsych-display-element { font-size: 22px; }
+.jspsych-btn { font-size: 20px; padding: 10px 18px; }
 .page {
-  max-width: 720px;
+  max-width: 820px;
   margin: 0 auto;
   text-align: left;
   line-height: 1.5;
@@ -88,8 +91,8 @@ body {
 /* ---------- encoding ---------- */
 .fixation { font-size: 60px; font-weight: 300; }
 /* centre dot before each picture: black, then red and clickable */
-.dot-instr { position: fixed; top: 6vh; left: 0; right: 0; text-align: center; font-size: 28px; font-weight: 600; }
-.fix-dot { position: fixed; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px;
+.dot-instr { position: fixed; top: 6vh; left: 0; right: 0; text-align: center; font-size: 36px; font-weight: 600; }
+.fix-dot { position: fixed; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px;
   border-radius: 50%; background: #000; cursor: default; }
 .fix-dot::before { content: ""; position: absolute; inset: -20px; border-radius: 50%; } /* larger click area */
 .fix-dot.red { background: #e02424; cursor: pointer; }
@@ -170,7 +173,7 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 }
 
 /* ---------- interest question ---------- */
-.interest-q { font-size: 28px; max-width: 700px; margin: 0 auto 30px; }
+.interest-q { font-size: 34px; max-width: 700px; margin: 0 auto 30px; }
 .thumb-btn {
   width: 200px;
   height: 200px;
