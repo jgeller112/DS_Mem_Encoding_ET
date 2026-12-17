@@ -12,7 +12,7 @@
  *   Encoding_Instructions instructions for the main task
  *   Encoding              click red dot → picture 5 s (gaze recorded) → interest question (👍 / 👎)
  *   Break                 rest screen
- *   End                   drift check → video 5_TYenc → finish (data saved to DataPipe)
+ *   End                   video 5_TYenc → finish (data saved to DataPipe)
  * Rows sharing a randomise_trials number are shuffled among their own positions (Gorilla rule),
  * so breaks and recalibrations stay put while the 60 pictures are randomised across all blocks.
  *
@@ -98,7 +98,29 @@ const VIDEOS = {
   if (!CONFIG.mouse) extensions.push({ type: jsPsychExtensionSaccade, params: { mode: "live" } });
   if (USE_PIPE) {
     // Streams each trial to DataPipe as it finishes; writes the complete file when the timeline ends.
-    extensions.push({ type: jsPsychExtensionPipe, params: { experiment_id: CONFIG.pipeId, filename, format: "json" } });
+    extensions.push({
+      type: jsPsychExtensionPipe,
+      params: {
+        experiment_id: CONFIG.pipeId,
+        filename,
+        format: "json",
+        // If DataPipe refuses the data (e.g. "data collection is not active"), don't lose it:
+        // download a backup copy and ask the participant to send it to the researcher.
+        on_save: (res) => {
+          if (res && res.ok) return;
+          const name = filename() || `memory_encoding_et_${STAMP}.json`;
+          const download = () => jsPsych.data.get().localSave("json", name);
+          try { download(); } catch (e) { console.error(e); }
+          const d = jsPsych.getDisplayElement();
+          d.innerHTML = `<div class="page center"><h2>Your data could not be sent automatically</h2>
+            <p>A copy was downloaded to your computer: <code>${name}</code> (usually in your Downloads folder).</p>
+            <p>Please send this file to the researcher. You can download it again below.</p>
+            <p><button class="jspsych-btn" id="backup-dl">Download data again</button></p>
+            <p class="note">Error from the server: HTTP ${res ? res.status : "?"} ${res && res.body ? String(typeof res.body === "string" ? res.body : JSON.stringify(res.body)).slice(0, 200) : ""}</p></div>`;
+          d.querySelector("#backup-dl").onclick = download;
+        },
+      },
+    });
   }
   const jsPsych = initJsPsych({ extensions });
   jsPsych.data.addProperties({
@@ -201,6 +223,8 @@ const VIDEOS = {
       on_load: () => {
         if (!CONFIG.mouse) document.body.classList.add("hide-cursor");
         const el = document.getElementById(IMG_ID);
+        window.__imgOK = !!(el && el.complete && el.naturalWidth > 0);
+        if (!window.__imgOK) console.warn("Picture not loaded when shown:", r.Composite_Image);
         const b = el && el.getBoundingClientRect();
         window.__imgRect = b ? { x: b.x, y: b.y, width: b.width, height: b.height, top: b.top, bottom: b.bottom, left: b.left, right: b.right } : null;
         if (phase === "encoding" && CONFIG.mouse) {
@@ -212,6 +236,7 @@ const VIDEOS = {
       },
       on_finish: (data) => {
         document.body.classList.remove("hide-cursor");
+        data.image_loaded = window.__imgOK; // false = the picture had not loaded when the trial started
         if (phase === "practice") {
           data.practice_trial = ++practiceCount;
           return;
@@ -590,19 +615,6 @@ const VIDEOS = {
         break;
 
       case "End":
-        timeline.push({
-          type: jsPsychHtmlButtonResponse,
-          stimulus: page(`<div class="friends">🐶🐱🐼</div><h2>Almost done!</h2>
-            <p>Follow the animals one last time. Look at the red dot on each one.</p>${researcherNote}`, "center"),
-          choices: ["Start"],
-          data: { phase: "drift_intro" },
-        });
-        timeline.push({
-          ...animalBase,
-          mode: "validate",
-          points: [[50, 50], [20, 20], [80, 20], [20, 80], [80, 80]],
-          data: { phase: "validation_end" },
-        });
         if (CONFIG.fullscreen) {
           timeline.push({ type: jsPsychFullscreen, fullscreen_mode: false, delay_after: 0, data: { phase: "fullscreen_exit" } });
         }
@@ -623,7 +635,6 @@ const VIDEOS = {
       const interest = jsPsych.data.get().filter({ phase: "encoding_interest" }).values();
       const onImg = enc.map((d) => d.prop_on_image).filter(Number.isFinite);
       const vals = jsPsych.data.get().filter({ phase: "validation" }).values();
-      const ve = jsPsych.data.get().filter({ phase: "validation_end" }).last(1).values()[0];
       const rowsHtml = [
         ["Participant", PID],
         ["Pictures shown", enc.length],
@@ -646,7 +657,6 @@ const VIDEOS = {
           `${pct(v.median_error_viewport)} · ${v.percent_correct_half ?? "n/a"}% on correct half`,
         ]),
       ];
-      if (ve) rowsHtml.push(["Validation at end", `${pct(ve.median_error_viewport)} · ${ve.percent_correct_half ?? "n/a"}% on correct half`]);
       const msg = USE_PIPE
         ? "Press <strong>Finish</strong> to save your data, and keep this page open until it says the data are saved."
         : "Please download your data file.";
@@ -664,13 +674,11 @@ const VIDEOS = {
       data.mean_prop_object_side_neg = s.by_emotion.neg ? s.by_emotion.neg.mean_prop_object_side : null;
       data.mean_prop_object_side_neu = s.by_emotion.neu ? s.by_emotion.neu.mean_prop_object_side : null;
       data.mean_prop_left = s.overall.mean_prop_left;
-      // Left/right calibration check: last attempt of each calibration round, and the final drift check.
+      // Left/right calibration check: last attempt of each calibration round.
       const vrows = jsPsych.data.get().filter({ phase: "validation" }).values();
       const lastPerRound = {};
       for (const v of vrows) lastPerRound[v.calibration_round] = v;
       data.percent_correct_half_by_round = Object.values(lastPerRound).map((v) => v.percent_correct_half);
-      const vEnd = jsPsych.data.get().filter({ phase: "validation_end" }).last(1).values()[0];
-      data.percent_correct_half_end = vEnd ? vEnd.percent_correct_half : null;
       if (!USE_PIPE) save();
     },
   });

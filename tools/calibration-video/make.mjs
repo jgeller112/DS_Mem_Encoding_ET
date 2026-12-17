@@ -3,6 +3,7 @@
 //
 //   cd tools/calibration-video && npm install && node make.mjs
 //   node make.mjs --voice "Ava (Premium)"     # any voice listed by: say -v '?'
+//   node make.mjs --voice system              # the System Settings voice (e.g. a Siri voice)
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -28,7 +29,10 @@ for (const sc of cfg.scenes) {
   t += LEAD;
   for (const text of sc.lines) {
     const f = path.join(work, `line${String(n++).padStart(2, "0")}.aiff`);
-    execFileSync("say", ["-v", cfg.voice, "-r", String(cfg.rate), "-o", f, text]);
+    // "system" = no -v: uses the voice chosen in System Settings › Accessibility › Spoken Content
+    // (the only way to reach Siri voices, which `say -v` does not list).
+    const vArgs = cfg.voice === "system" ? [] : ["-v", cfg.voice];
+    execFileSync("say", [...vArgs, "-r", String(cfg.rate), "-o", f, text]);
     const d = duration(f);
     scene.lines.push({ start: t, end: t + d, text });
     audioPlan.push({ file: f, start: t });
