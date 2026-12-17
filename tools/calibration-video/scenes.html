@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1280px; height: 720px; overflow: hidden; background: #f4f1ea;
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif; color: #222; }
+  .scene { position: absolute; inset: 0; display: none; }
+  .center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  h1 { font-size: 64px; margin: 0 0 10px; }
+  h2 { font-size: 46px; margin: 0 0 28px; }
+  .sub { font-size: 30px; color: #555; }
+  .kicker { font-size: 20px; letter-spacing: .12em; text-transform: uppercase; color: #888; margin-bottom: 12px; }
+  .badge { display: inline-block; margin-top: 26px; padding: 10px 22px; border-radius: 30px; background: #fff;
+    font-size: 26px; box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+  .friends span { display: inline-block; font-size: 90px; margin: 20px 18px 0; }
+  .item { font-size: 32px; margin: 14px 0; padding: 12px 22px; border-radius: 14px; width: 900px; text-align: left;
+    transition: none; }
+  .item.now { background: #fff; box-shadow: 0 3px 14px rgba(0,0,0,.08); }
+  .stage { position: absolute; inset: 0; background: radial-gradient(circle at 50% 40%, #e9f6ff 0%, #c9e6fb 100%); overflow: hidden; }
+  .animal { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; font-size: 100px; line-height: 120px;
+    text-align: center; }
+  .dot { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+    background: #d9264a; box-shadow: 0 0 0 3px #fff; }
+  .ring { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+    border: 4px solid #d9264a; }
+  .callout { position: absolute; background: #fff; border-radius: 14px; padding: 10px 18px; font-size: 26px; font-weight: 600;
+    box-shadow: 0 3px 14px rgba(0,0,0,.15); white-space: nowrap; }
+  .cards { display: flex; gap: 40px; }
+  .card { background: #fff; border-radius: 18px; padding: 26px 34px; width: 520px; box-shadow: 0 3px 14px rgba(0,0,0,.08); text-align: left; }
+  .card h3 { font-size: 36px; margin: 0 0 14px; }
+  .card .row { font-size: 28px; margin: 14px 0; }
+  .mini { position: relative; width: 520px; height: 300px; border: 10px solid #333; border-radius: 14px; overflow: hidden; }
+  .mini .animal { width: 60px; height: 60px; margin: -30px 0 0 -30px; font-size: 50px; line-height: 60px; }
+  .mini .dot { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; box-shadow: 0 0 0 2px #fff; }
+  .btn { display: inline-block; margin-top: 24px; padding: 14px; border-radius: 18px; background: #fff; border: 3px solid #ddd; line-height: 0; }
+  .caption { position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); max-width: 1100px; padding: 10px 22px;
+    border-radius: 10px; background: rgba(0,0,0,.72); color: #fff; font-size: 26px; text-align: center; line-height: 1.35; }
+  .red { color: #d9264a; }
+</style>
+</head>
+<body>
+  <!-- 1: intro -->
+  <div class="scene center" id="s-intro">
+    <div class="kicker">Calibration</div>
+    <h1 id="i-title">Teaching the computer where you look</h1>
+    <div class="friends" id="i-friends"><span>🐰</span><span>🐸</span><span>🦉</span><span>🐼</span></div>
+    <div class="badge" id="i-badge">⏱ About 1 minute · just look at the animals</div>
+  </div>
+
+  <!-- 2: setup -->
+  <div class="scene center" id="s-setup">
+    <h2 id="u-title">Get comfortable first</h2>
+    <div class="item" id="u1">📏 Sit about an <b>arm's length</b> from the screen</div>
+    <div class="item" id="u2">🙂 Face in the <b>middle</b>, looking straight ahead</div>
+    <div class="item" id="u3">💡 Face <b>well lit</b>, no bright window behind you</div>
+    <div class="item" id="u4">🪑 A position you can <b>hold still</b></div>
+  </div>
+
+  <!-- 3: animals (full stage, like the real thing) -->
+  <div class="scene" id="s-animals">
+    <div class="stage" id="a-stage">
+      <div class="animal" id="a-animal"><span id="a-emoji">🐸</span><div class="ring" id="a-ring"></div><div class="dot"></div></div>
+      <div class="callout" id="a-callout">👀 Look at the <span class="red">red dot</span></div>
+    </div>
+  </div>
+
+  <!-- 4: rules -->
+  <div class="scene center" id="s-rules">
+    <h2>A few simple rules</h2>
+    <div class="cards">
+      <div class="card"><h3>✅ Do</h3>
+        <div class="row" id="r-do1">👀 Move <b>only your eyes</b></div>
+        <div class="row" id="r-do2">🔴 Keep looking at the red dot</div>
+        <div class="row" id="r-do3">🧍 Keep your head still</div>
+      </div>
+      <div class="card"><h3>❌ Don't</h3>
+        <div class="row" id="r-no1">↔️ Move your head or lean in</div>
+        <div class="row" id="r-no2">🚫 Click or press keys</div>
+        <div class="row" id="r-no3">💬 Look away or talk</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5: check + start -->
+  <div class="scene center" id="s-check" style="padding-bottom:110px">
+    <h2 id="c-title">Then a quick check</h2>
+    <div class="mini stage-mini" id="c-mini">
+      <div class="stage">
+        <div class="animal" id="c-animal"><span id="c-emoji">🐶</span><div class="dot"></div></div>
+      </div>
+    </div>
+    <div class="sub" id="c-sub" style="margin-top:22px">Same thing: look at the red dot on each animal</div>
+    <div class="btn" id="c-btn"><svg viewBox="0 0 100 100" width="90" height="90"><path d="M8 36h46V14l38 36-38 36V64H8z" fill="#5b8ff9" stroke="#1d2d50" stroke-width="5" stroke-linejoin="round"/></svg></div>
+  </div>
+
+  <div class="caption" id="caption"></div>
+
+<script>
+  // window.TIMING = { scenes: [{ id, start, end, lines: [{ start, end, text }] }] } is set by render.mjs
+  const $ = (id) => document.getElementById(id);
+  const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+  const easeOut = (x) => 1 - Math.pow(1 - clamp(x), 3);
+  const popScale = (x) => { x = clamp(x); return x < 1 ? 1.12 * easeOut(x) - 0.12 * x * x * x : 1; }; // slight overshoot
+  const fadeIn = (el, t, t0, dur = 0.35) => { const p = easeOut((t - t0) / dur); el.style.opacity = p; el.style.transform = `translateY(${(1 - p) * 14}px)`; };
+
+  function animalAt(t, t0, hold) {
+    // returns { scale, wiggle } for an animal that pops in at t0, stays `hold` s, then pops out
+    const inD = 0.35, outD = 0.3;
+    if (t < t0 || t > t0 + inD + hold + outD) return null;
+    const lt = t - t0;
+    let scale = 1;
+    if (lt < inD) scale = popScale(lt / inD);
+    else if (lt > inD + hold) scale = 1 - easeOut((lt - inD - hold) / outD);
+    const wiggle = lt > inD && lt < inD + hold ? Math.sin((lt - inD) * Math.PI * 2 / 0.9) * 7 : 0;
+    return { scale, wiggle, lt: lt - inD, holding: lt > inD && lt < inD + hold };
+  }
+
+  const ANIMAL_SEQ = [
+    { e: "🐸", x: 0.5, y: 0.45 }, { e: "🐰", x: 0.12, y: 0.15 }, { e: "🦉", x: 0.88, y: 0.18 },
+    { e: "🐼", x: 0.85, y: 0.78 }, { e: "🦊", x: 0.15, y: 0.75 }, { e: "🐵", x: 0.5, y: 0.15 }, { e: "🐨", x: 0.3, y: 0.55 },
+  ];
+  const CHECK_SEQ = [
+    { e: "🐶", x: 0.5, y: 0.5 }, { e: "🐱", x: 0.2, y: 0.22 }, { e: "🐷", x: 0.8, y: 0.25 }, { e: "🐯", x: 0.25, y: 0.75 },
+  ];
+
+  window.render = function (t) {
+    const T = window.TIMING;
+    let cap = "";
+    for (const sc of T.scenes) {
+      const el = $("s-" + sc.id);
+      const on = t >= sc.start && t < sc.end;
+      el.style.display = on ? (el.classList.contains("center") ? "flex" : "block") : "none";
+      if (!on) continue;
+      const L = sc.lines.map((l) => l.start);
+      const line = sc.lines.findIndex((l) => t >= l.start && t < l.end + 0.25);
+      if (line >= 0) cap = sc.lines[line].text;
+
+      if (sc.id === "intro") {
+        fadeIn($("i-title"), t, sc.start + 0.1);
+        [...$("i-friends").children].forEach((s, i) => { s.style.transform = `scale(${popScale((t - L[1] - i * 0.25) / 0.35)})`; });
+        fadeIn($("i-badge"), t, L[2]);
+      }
+      if (sc.id === "setup") {
+        fadeIn($("u-title"), t, sc.start + 0.1);
+        ["u1", "u2", "u3", "u4"].forEach((id, i) => {
+          fadeIn($(id), t, L[i + 1]);
+          $(id).classList.toggle("now", line === i + 1);
+        });
+      }
+      if (sc.id === "animals") {
+        const W = 1280, H = 720;
+        const per = (sc.end - sc.start - 0.4) / ANIMAL_SEQ.length;
+        const hold = per - 0.75;
+        const a = $("a-animal");
+        let shown = false;
+        ANIMAL_SEQ.forEach((p, i) => {
+          const st = animalAt(t, sc.start + 0.3 + i * per, hold);
+          if (!st) return;
+          shown = true;
+          $("a-emoji").textContent = p.e;
+          a.style.left = p.x * W + "px"; a.style.top = p.y * H + "px";
+          a.style.transform = `scale(${st.scale}) rotate(${st.wiggle}deg)`;
+          const ring = $("a-ring");
+          const ph = st.holding ? (st.lt % 1.0) : 1;
+          ring.style.transform = `scale(${1 + ph * 3})`; ring.style.opacity = st.holding ? 0.9 * (1 - ph) : 0;
+          // callout while the narration is about the red dot
+          const co = $("a-callout");
+          const showCo = (line === 1 || line === 2) && st.holding;
+          co.style.opacity = showCo ? 1 : 0;
+          const right = p.x < 0.6;
+          co.style.left = (p.x * W + (right ? 80 : -80)) + "px";
+          co.style.top = (p.y * H - 25) + "px";
+          co.style.transform = right ? "none" : "translateX(-100%)";
+        });
+        a.style.display = shown ? "" : "none";
+        if (!shown) $("a-callout").style.opacity = 0;
+      }
+      if (sc.id === "rules") {
+        fadeIn($("r-do1"), t, L[0]); fadeIn($("r-do2"), t, L[0] + 0.6); fadeIn($("r-do3"), t, L[1]);
+        fadeIn($("r-no1"), t, L[1] + 0.4); fadeIn($("r-no2"), t, L[2]); fadeIn($("r-no3"), t, L[3]);
+      }
+      if (sc.id === "check") {
+        fadeIn($("c-title"), t, sc.start + 0.1);
+        fadeIn($("c-mini"), t, sc.start + 0.2);
+        fadeIn($("c-sub"), t, L[1]);
+        const btn = $("c-btn");
+        btn.style.opacity = clamp((t - L[3]) / 0.35);
+        btn.style.transform = `scale(${t > L[3] ? 1 + 0.05 * Math.sin((t - L[3]) * 5) : 1})`;
+        const a = $("c-animal"); let shown = false;
+        const span = L[3] - sc.start - 0.5, per = span / CHECK_SEQ.length;
+        CHECK_SEQ.forEach((p, i) => {
+          const st = animalAt(t, sc.start + 0.4 + i * per, per - 0.75);
+          if (!st) return; shown = true;
+          $("c-emoji").textContent = p.e;
+          a.style.left = p.x * 500 + "px"; a.style.top = p.y * 280 + "px";
+          a.style.transform = `scale(${st.scale}) rotate(${st.wiggle}deg)`;
+        });
+        a.style.display = shown ? "" : "none";
+      }
+    }
+    const c = $("caption");
+    c.textContent = cap;
+    c.style.display = cap ? "" : "none";
+  };
+</script>
+</body>
+</html>

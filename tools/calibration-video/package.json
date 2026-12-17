@@ -1,0 +1,7 @@
+{
+  "name": "calibration-video",
+  "private": true,
+  "type": "module",
+  "description": "Renders the narrated calibration instruction video (macOS).",
+  "dependencies": { "puppeteer-core": "^23.0.0" }
+}

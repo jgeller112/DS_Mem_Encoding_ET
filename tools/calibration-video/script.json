@@ -1,0 +1,55 @@
+{
+  "voice": "Allison (Enhanced)",
+  "rate": 165,
+  "fps": 25,
+  "width": 1280,
+  "height": 720,
+  "output": "../../videos/calibration_instructions.mp4",
+  "scenes": [
+    {
+      "id": "intro",
+      "lines": [
+        "Next, we need to teach the computer where you are looking.",
+        "This is called calibration.",
+        "It takes about one minute, and all you have to do is look at some animals."
+      ]
+    },
+    {
+      "id": "setup",
+      "lines": [
+        "First, get comfortable.",
+        "Sit about an arm's length from the screen.",
+        "Keep your face in the middle of the screen, looking straight ahead.",
+        "Make sure your face is well lit, with no bright window behind you.",
+        "And find a position you can hold still for the rest of the study."
+      ]
+    },
+    {
+      "id": "animals",
+      "lines": [
+        "Animals will pop up one at a time, in different places on the screen.",
+        "Look right at the red dot in the middle of each animal.",
+        "Keep looking at the red dot until the animal disappears.",
+        "Then find the next one."
+      ]
+    },
+    {
+      "id": "rules",
+      "lines": [
+        "Move only your eyes.",
+        "Keep your head still, and don't lean in toward the screen.",
+        "You don't need to click or press any keys.",
+        "And please don't look away or talk while the animals are on the screen."
+      ]
+    },
+    {
+      "id": "check",
+      "lines": [
+        "After the first set of animals, a few more will appear to check how well it worked.",
+        "Just do the same thing.",
+        "If the check isn't accurate enough, you'll do it one more time.",
+        "When you're ready, click the blue arrow to start."
+      ]
+    }
+  ]
+}

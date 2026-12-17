@@ -21,6 +21,7 @@
  *   mouse=1        no webcam: mouse pointer stands in for gaze (testing)
  *   debug=1        show the gaze dot, camera diagnostics and a summary at the end
  *   manual=1       researcher-paced calibration: each animal waits for Space/Enter (e.g. over Zoom remote control)
+ *   calvideo=0     use the 4 text pages instead of the narrated calibration video
  *   skipvideos=1   Continue button is active while videos play (piloting)
  *   duration=ms    picture duration (default 5000)
  *   fixation=ms    fixation cross before each picture (default 1000; 0 = none)
@@ -35,6 +36,11 @@
  * Leave it "" to download the file locally instead. */
 const DATAPIPE_EXPERIMENT_ID = "NkwHLgr7HpTR";
 const LIST_FILE = "lists/encoding_CB1.csv";
+// Image buttons used after videos (and anywhere else ICONS is used).
+const ICONS = {
+  replay: `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M78 52a28 28 0 1 1-8.2-19.8" fill="none" stroke="#111" stroke-width="9" stroke-linecap="round"/><path d="M82 16v22H60" fill="none" stroke="#111" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  next: `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M8 36h46V14l38 36-38 36V64H8z" fill="#5b8ff9" stroke="#1d2d50" stroke-width="5" stroke-linejoin="round"/></svg>`,
+};
 const IMAGE_DIR = "Images/";
 const VIDEOS = {
   intro: "videos/1_Intro.mp4",
@@ -42,6 +48,7 @@ const VIDEOS = {
   endPractice: "videos/3_TYpractice.mp4",
   beginEncoding: "videos/4_BeginEnc.mp4",
   end: "videos/5_TYenc.mp4",
+  calibration: "videos/calibration_instructions.mp4", // narrated; regenerate with tools/calibration-video
 };
 
 (async function () {
@@ -55,6 +62,7 @@ const VIDEOS = {
     debug: flag("debug", false),
     skipVideos: flag("skipvideos", false),
     manual: flag("manual", false),
+    calVideo: flag("calvideo", true),
     timesync: flag("timesync", true),
     fullscreen: flag("fullscreen", true),
     imageMs: num("duration", 5000),
@@ -120,9 +128,9 @@ const VIDEOS = {
           width: w,
           autoplay: true,
           controls: false,
-          choices: ["↻ Watch again", "Continue →"],
-          button_html: (choice, i) => `<button class="jspsych-btn ${i === 1 ? "btn-primary" : ""}">${choice}</button>`,
-          prompt: `<p class="hint">The <strong>Continue</strong> button turns on when the video ends.</p>`,
+          choices: ["watch again", "continue"],
+          button_html: (choice, i) =>
+            `<button class="jspsych-btn icon-btn" aria-label="${choice}" title="${choice}">${i === 0 ? ICONS.replay : ICONS.next}</button>`,
           response_allowed_while_playing: CONFIG.skipVideos,
           data: { phase: "video", video: key, video_label: label },
         },
@@ -500,7 +508,15 @@ const VIDEOS = {
         break;
 
       case "Cal_instr":
-        timeline.push(calibrationInstructions);
+        timeline.push(CONFIG.calVideo ? video("calibration", "Calibration instructions") : calibrationInstructions);
+        if (CONFIG.calVideo && CONFIG.manual) {
+          timeline.push({
+            type: jsPsychHtmlButtonResponse,
+            stimulus: page(`<div class="friends">🐰🐸🦉</div>${researcherNote}`, "center"),
+            choices: ["Start"],
+            data: { phase: "manual_calibration_note" },
+          });
+        }
         break;
 
       case "Calibration":

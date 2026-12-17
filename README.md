@@ -15,7 +15,7 @@ The order of screens comes from `lists/encoding_CB1.csv` (one row per screen, `d
 | End_of_prac | video `3_TYpractice` |
 | Start_Encoding | video `4_BeginEnc` |
 | ET_instr | eye-tracking instructions, camera check, 15 s timing check |
-| Cal_instr | 4-page calibration instructions (with an animated example) |
+| Cal_instr | narrated calibration video (`videos/calibration_instructions.mp4`, 73 s, captions); `calvideo=0` uses 4 text pages instead |
 | Calibration | animal calibration (13 points), then validation (9 points), with one retry if error > `maxerr` |
 | Encoding_Instructions | main-task instructions |
 | Encoding | fixation +, picture **5 s** (gaze recorded), then "Would you be interested in learning more about this picture?" 👍 / 👎 |
@@ -24,7 +24,7 @@ The order of screens comes from `lists/encoding_CB1.csv` (one row per screen, `d
 
 Rows with the same `randomise_trials` number are shuffled among their own positions (Gorilla's rule).
 So the 60 pictures are randomised across all four blocks, and the breaks and recalibrations stay in place.
-Videos have **Watch again** / **Continue** buttons; Continue unlocks when the video ends.
+After each video there are two image buttons: ↻ (watch again) and a blue arrow (continue), which unlocks when the video ends.
 
 ## Run locally
 The webcam needs http://localhost or https.
@@ -39,6 +39,7 @@ The webcam needs http://localhost or https.
 | `mouse=1` | off | no webcam; the mouse stands in for gaze (testing) |
 | `debug=1` | off | gaze dot, camera diagnostics, summary at the end |
 | `manual=1` | off | researcher-paced calibration: each animal waits for **Space**/Enter or a click (e.g. via Zoom remote control) |
+| `calvideo=0` | on | text calibration instructions instead of the narrated video |
 | `skipvideos=1` | off | Continue is active while videos play (piloting) |
 | `duration` | 5000 | picture duration (ms) |
 | `fixation` | 1000 | fixation cross before each picture (ms; 0 = none) |
@@ -69,6 +70,13 @@ Quick pilot without a webcam: `?pid=TEST&mouse=1&skipvideos=1&save=local`
 
 Every row has `participant_id` / `username`. Saved to Google Drive by DataPipe as
 `memory_encoding_et_<username>_<timestamp>.json`.
+
+## Calibration video
+Made on a Mac from `tools/calibration-video/`: the narration is in `script.json` (voice: Allison (Enhanced), macOS text-to-speech)
+and the animation is in `scenes.html`. To change the wording or the voice:
+
+    cd tools/calibration-video && npm install
+    node make.mjs                          # or: node make.mjs --voice "Ava (Premium)"
 
 ## Files
 - `js/experiment.js`: reads the spreadsheet and builds the timeline
