@@ -5,7 +5,9 @@
  *   mode "calibrate": at each point, waits for the eyes to settle, then calls the SaccadeJS
  *                     extension's calibratePoint(); fits the calibration after the last point.
  *   mode "validate":  at each point, records live gaze and reports accuracy
- *                     (median_error_px, median_error_viewport, percent_in_roi, raw_gaze ...).
+ *                     (median_error_px, median_error_viewport, percent_in_roi, raw_gaze ...), plus
+ *                     percent_correct_half: for animals left or right of centre, the % of gaze samples
+ *                     on the same half of the screen as the animal (the left/right ROIs of the task).
  *
  * manual_advance: each animal waits until the researcher presses Space/Enter (or clicks the
  * animal), e.g. over Zoom remote control, once they can see the participant is looking at it.
@@ -79,6 +81,8 @@ var jsPsychAnimalCalibration = (function (jspsych) {
       raw_gaze: { type: P.COMPLEX },
       average_offset: { type: P.COMPLEX },
       percent_in_roi: { type: P.FLOAT, array: true },
+      percent_correct_half: { type: P.FLOAT },
+      percent_correct_half_by_point: { type: P.FLOAT, array: true },
       median_error_px: { type: P.FLOAT },
       median_error_viewport: { type: P.FLOAT },
       samples_per_sec: { type: P.FLOAT },
@@ -95,6 +99,7 @@ var jsPsychAnimalCalibration = (function (jspsych) {
     const m = s.length >> 1;
     return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
   };
+  const round1 = (v) => Math.round(v * 10) / 10;
   const mean = (v) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);
 
   // A tiny Web Audio "pop" so the animals are more engaging. No audio files needed.
@@ -314,7 +319,21 @@ var jsPsychAnimalCalibration = (function (jspsych) {
           const diag = Math.hypot(W, H);
           const intervals = rawGaze.filter((r) => r.length > 1).map((r) => (r[r.length - 1].t - r[0].t) / (r.length - 1));
           const mi = mean(intervals);
+          // Left/right check: for each animal that is not on the vertical midline, the share of samples
+          // on the same screen half (split at W/2, as in the picture ROIs). Off-screen samples count as wrong.
+          // Centre animals (x = 50%) get null.
+          const mid = W / 2;
+          const halfByPoint = rawGaze.map((rows, i) => {
+            const px = points[i][0];
+            if (px === 50 || !rows.length) return null;
+            const targetLeft = px < 50;
+            const ok = rows.filter((r) => r.x >= 0 && r.x <= W && r.y >= 0 && r.y <= H && (r.x < mid) === targetLeft).length;
+            return round1((100 * ok) / rows.length);
+          });
+          const lateral = halfByPoint.filter((v) => v !== null);
           Object.assign(data, {
+            percent_correct_half: lateral.length ? round1(mean(lateral)) : null,
+            percent_correct_half_by_point: halfByPoint,
             raw_gaze: rawGaze,
             average_offset: offsets,
             percent_in_roi: rawGaze.map((rows) =>

@@ -62,10 +62,12 @@ Quick pilot without a webcam: `?pid=TEST&mouse=1&skipvideos=1&save=local`
   `latency_to_object_side_ms`, `side_switches`, `valid_trial` (≥50% of the 5 s tracked), and `interest` / `interest_rt`.
   Looking time = time from each gaze sample to the next, capped at 100 ms, so tracking dropouts aren't counted (see `js/gaze-measures.js`).
 - **Summary** on the `end` row: `gaze_summary` (valid trials, overall and by emotion, object side, condition and interest),
+  `percent_correct_half_by_round` (last attempt of each round), `percent_correct_half_end` (final drift check),
   plus `mean_prop_object_side`, `mean_prop_object_side_neg`, `mean_prop_object_side_neu`, `mean_prop_left`, `n_valid_trials`.
 - `encoding_interest` / `practice_interest`: `interest` (yes/no), `rt`, plus the same item columns.
 - `calibration` / `validation` (`calibration_round`, `attempt`): `median_error_px`, `median_error_viewport`,
-  `percent_in_roi`, `raw_gaze`, `samples_per_sec`. Final drift check: `validation_end`.
+  `percent_in_roi` (% of samples within 150 px of each animal), `percent_correct_half` (for animals left or right of centre:
+  % of samples on the same screen half; centre animals excluded; off-screen counts as wrong) and `percent_correct_half_by_point`, `raw_gaze`, `samples_per_sec`. Final drift check: `validation_end`.
 - `video`: which video, how many times it was watched (one row per viewing).
 
 Every row has `participant_id` / `username`. Saved to Google Drive by DataPipe as

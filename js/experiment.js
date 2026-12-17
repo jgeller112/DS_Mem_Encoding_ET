@@ -615,9 +615,12 @@ const VIDEOS = {
             ["Looking time on left half (prop.)", f(s.overall.mean_prop_left)],
           ];
         })(),
-        ...vals.map((v) => [`Validation (round ${v.calibration_round}, try ${v.attempt})`, pct(v.median_error_viewport)]),
+        ...vals.map((v) => [
+          `Validation (round ${v.calibration_round}, try ${v.attempt})`,
+          `${pct(v.median_error_viewport)} · ${v.percent_correct_half ?? "n/a"}% on correct half`,
+        ]),
       ];
-      if (ve) rowsHtml.push(["Validation at end", pct(ve.median_error_viewport)]);
+      if (ve) rowsHtml.push(["Validation at end", `${pct(ve.median_error_viewport)} · ${ve.percent_correct_half ?? "n/a"}% on correct half`]);
       const msg = USE_PIPE
         ? "Press <strong>Finish</strong> to save your data, and keep this page open until it says the data are saved."
         : "Please download your data file.";
@@ -635,6 +638,13 @@ const VIDEOS = {
       data.mean_prop_object_side_neg = s.by_emotion.neg ? s.by_emotion.neg.mean_prop_object_side : null;
       data.mean_prop_object_side_neu = s.by_emotion.neu ? s.by_emotion.neu.mean_prop_object_side : null;
       data.mean_prop_left = s.overall.mean_prop_left;
+      // Left/right calibration check: last attempt of each calibration round, and the final drift check.
+      const vrows = jsPsych.data.get().filter({ phase: "validation" }).values();
+      const lastPerRound = {};
+      for (const v of vrows) lastPerRound[v.calibration_round] = v;
+      data.percent_correct_half_by_round = Object.values(lastPerRound).map((v) => v.percent_correct_half);
+      const vEnd = jsPsych.data.get().filter({ phase: "validation_end" }).last(1).values()[0];
+      data.percent_correct_half_end = vEnd ? vEnd.percent_correct_half : null;
       if (!USE_PIPE) save();
     },
   });
