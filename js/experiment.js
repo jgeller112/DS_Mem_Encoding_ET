@@ -17,7 +17,7 @@
  * so breaks and recalibrations stay put while the 60 pictures are randomised across all blocks.
  *
  * URL options, e.g. index.html?pid=P01
- *   pid=ID         participant id (random if missing)
+ *   pid=ID         username (skips the username screen; otherwise participants type one in)
  *   mouse=1        no webcam: mouse pointer stands in for gaze (testing)
  *   debug=1        show the gaze dot, camera diagnostics and a summary at the end
  *   skipvideos=1   Continue button is active while videos play (piloting)
@@ -64,9 +64,13 @@ const VIDEOS = {
   const GAZE = CONFIG.mouse ? "mouse" : "saccade";
   const IMG_ID = "jspsych-image-keyboard-response-stimulus"; // the <img> the image plugin draws
 
-  const PID = q.get("pid") || Math.random().toString(36).slice(2, 10);
+  // Username: from ?pid=… if given, otherwise typed in on the first screen.
+  const cleanName = (s) => String(s || "").trim().replace(/[^A-Za-z0-9_-]/g, "");
+  let PID = cleanName(q.get("pid"));
   const STAMP = new Date().toISOString().replace(/[:.]/g, "-");
-  const FILENAME = `memory_encoding_et_${PID}_${STAMP}.json`; // unique, so DataPipe never rejects it
+  // Unique per session, so DataPipe never rejects it. Empty until the username is known: the DataPipe
+  // extension then asks again when the study ends.
+  const filename = () => (PID ? `memory_encoding_et_${PID}_${STAMP}.json` : "");
 
   // ---------------------------------------------------------------- load the spreadsheet
   let rows;
@@ -84,11 +88,10 @@ const VIDEOS = {
   if (!CONFIG.mouse) extensions.push({ type: jsPsychExtensionSaccade, params: { mode: "live" } });
   if (USE_PIPE) {
     // Streams each trial to DataPipe as it finishes; writes the complete file when the timeline ends.
-    extensions.push({ type: jsPsychExtensionPipe, params: { experiment_id: CONFIG.pipeId, filename: FILENAME, format: "json" } });
+    extensions.push({ type: jsPsychExtensionPipe, params: { experiment_id: CONFIG.pipeId, filename, format: "json" } });
   }
   const jsPsych = initJsPsych({ extensions });
   jsPsych.data.addProperties({
-    participant_id: PID,
     list: LIST_FILE,
     gaze_source: GAZE,
     save_mode: USE_PIPE ? "datapipe" : "local",
@@ -376,6 +379,46 @@ const VIDEOS = {
     data: { phase: "preload" },
   });
 
+  const setUsername = (name) => {
+    PID = name;
+    jsPsych.data.addProperties({ participant_id: PID, username: PID }); // also added to rows already recorded
+  };
+  if (PID) {
+    setUsername(PID);
+  } else {
+    let attempt = 0;
+    timeline.push({
+      timeline: [
+        {
+          type: jsPsychSurveyText,
+          preamble: () =>
+            page(`<h2>Please enter your username</h2>
+              <p>Use the username you were given for this study.</p>
+              ${attempt > 0 ? `<p class="error">Please type a username using only letters, numbers, - or _.</p>` : ""}`),
+          questions: [{ prompt: "Username", name: "username", required: true, placeholder: "e.g. P01", columns: 30 }],
+          button_label: "Continue",
+          data: { phase: "username" },
+          on_load: () => {
+            const input = document.querySelector("#input-0");
+            if (input) {
+              input.setAttribute("autocomplete", "off");
+              input.setAttribute("autocapitalize", "off");
+              input.setAttribute("spellcheck", "false");
+              input.focus();
+            }
+          },
+          on_finish: (data) => {
+            attempt++;
+            data.username_raw = data.response.username;
+            const name = cleanName(data.response.username);
+            if (name) setUsername(name);
+          },
+        },
+      ],
+      loop_function: () => !PID, // ask again until a usable name is entered
+    });
+  }
+
   let practiceStarted = false;
   for (const r of rows) {
     switch (r.display) {
@@ -511,7 +554,7 @@ const VIDEOS = {
   }
 
   // ---------------------------------------------------------------- finish + save
-  const save = () => jsPsych.data.get().localSave("json", FILENAME);
+  const save = () => jsPsych.data.get().localSave("json", filename() || `memory_encoding_et_${STAMP}.json`);
   timeline.push({
     type: jsPsychHtmlButtonResponse,
     stimulus: () => {
@@ -548,7 +591,7 @@ const VIDEOS = {
       timeline: [
         {
           type: jsPsychHtmlButtonResponse,
-          stimulus: page(`<h2>Data downloaded</h2><p>Look in your Downloads folder for a file starting with <code>memory_encoding_et_${PID}</code>.</p>`),
+          stimulus: () => page(`<h2>Data downloaded</h2><p>Look in your Downloads folder for a file starting with <code>memory_encoding_et_${PID}</code>.</p>`),
           choices: ["Download again"],
           data: { phase: "done" },
           on_finish: save,
@@ -558,7 +601,7 @@ const VIDEOS = {
     });
   }
 
-  window.ET = { jsPsych, CONFIG, rows };
+  window.ET = { jsPsych, CONFIG, rows, filename };
   jsPsych.run(timeline);
 
   // ---------------------------------------------------------------- helpers

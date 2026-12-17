@@ -2,13 +2,14 @@
 Memory encoding task with webcam eye tracking, built with jsPsych 8.2.3 and SaccadeJS 1.0.0.
 Data are saved to Google Drive through DataPipe.
 
-**Live:** https://jgeller112.github.io/DS_Mem_Encoding_ET/?pid=P01
+**Live:** https://jgeller112.github.io/DS_Mem_Encoding_ET/
 
 ## Flow
 The order of screens comes from `lists/encoding_CB1.csv` (one row per screen, `display` column):
 
 | display | what runs |
 |---|---|
+| (first) | **username** entry (letters, numbers, `-`, `_`; skipped if `?pid=` is in the URL) |
 | Start | welcome, fullscreen, intro video (`1_Intro`) |
 | Practice | demo video (`2_EncDemo`), then 3 practice trials |
 | End_of_prac | video `3_TYpractice` |
@@ -29,12 +30,12 @@ Videos have **Watch again** / **Continue** buttons; Continue unlocks when the vi
 The webcam needs http://localhost or https.
 
     python3 -m http.server 8000
-    # open http://localhost:8000/?pid=P01
+    # open http://localhost:8000/
 
 ## URL options
 | option | default | meaning |
 |---|---|---|
-| `pid` | random | participant id |
+| `pid` | (asked) | username; skips the username screen |
 | `mouse=1` | off | no webcam; the mouse stands in for gaze (testing) |
 | `debug=1` | off | gaze dot, camera diagnostics, summary at the end |
 | `skipvideos=1` | off | Continue is active while videos play (piloting) |
@@ -57,7 +58,8 @@ Quick pilot without a webcam: `?pid=TEST&mouse=1&skipvideos=1&save=local`
   `percent_in_roi`, `raw_gaze`, `samples_per_sec`. Final drift check: `validation_end`.
 - `video`: which video, how many times it was watched (one row per viewing).
 
-Saved to Google Drive by DataPipe as `memory_encoding_et_<pid>_<timestamp>.json`.
+Every row has `participant_id` / `username`. Saved to Google Drive by DataPipe as
+`memory_encoding_et_<username>_<timestamp>.json`.
 
 ## Files
 - `js/experiment.js`: reads the spreadsheet and builds the timeline
