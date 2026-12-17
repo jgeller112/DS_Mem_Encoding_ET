@@ -1,2 +1,70 @@
 # DS_Mem_Encoding_ET
-memory encoding task using saccades.js 
+Memory encoding task with webcam eye tracking, built with jsPsych 8.2.3 and SaccadeJS 1.0.0.
+Data are saved to Google Drive through DataPipe.
+
+**Live:** https://jgeller112.github.io/DS_Mem_Encoding_ET/?pid=P01
+
+## Flow
+The order of screens comes from `lists/encoding_CB1.csv` (one row per screen, `display` column):
+
+| display | what runs |
+|---|---|
+| Start | welcome, fullscreen, intro video (`1_Intro`) |
+| Practice | demo video (`2_EncDemo`), then 3 practice trials |
+| End_of_prac | video `3_TYpractice` |
+| Start_Encoding | video `4_BeginEnc` |
+| ET_instr | eye-tracking instructions, camera check, 15 s timing check |
+| Cal_instr | 4-page calibration instructions (with an animated example) |
+| Calibration | animal calibration (13 points), then validation (9 points), with one retry if error > `maxerr` |
+| Encoding_Instructions | main-task instructions |
+| Encoding | fixation +, picture **5 s** (gaze recorded), then "Would you be interested in learning more about this picture?" 👍 / 👎 |
+| Break | rest screen (every 15 pictures), followed by a quick recalibration |
+| End | 5-point drift check, video `5_TYenc`, finish and upload |
+
+Rows with the same `randomise_trials` number are shuffled among their own positions (Gorilla's rule).
+So the 60 pictures are randomised across all four blocks, and the breaks and recalibrations stay in place.
+Videos have **Watch again** / **Continue** buttons; Continue unlocks when the video ends.
+
+## Run locally
+The webcam needs http://localhost or https.
+
+    python3 -m http.server 8000
+    # open http://localhost:8000/?pid=P01
+
+## URL options
+| option | default | meaning |
+|---|---|---|
+| `pid` | random | participant id |
+| `mouse=1` | off | no webcam; the mouse stands in for gaze (testing) |
+| `debug=1` | off | gaze dot, camera diagnostics, summary at the end |
+| `skipvideos=1` | off | Continue is active while videos play (piloting) |
+| `duration` | 5000 | picture duration (ms) |
+| `fixation` | 1000 | fixation cross before each picture (ms; 0 = none) |
+| `maxerr` | 0.15 | recalibrate if validation error > this × screen diagonal |
+| `timesync=0` | on | skip the timing check |
+| `fullscreen=0` | on | don't go fullscreen |
+| `save=local` | off | download the file instead of sending it to DataPipe |
+| `expid` | NkwHLgr7HpTR | DataPipe experiment ID |
+
+Quick pilot without a webcam: `?pid=TEST&mouse=1&skipvideos=1&save=local`
+
+## Data (JSON, one row per screen; filter on `phase`)
+- `encoding`: `composite_image`, `background`, `object`, `condition`, `emotion` (neg/neu), `object_side`,
+  `block`, `encoding_trial`, `image_rect` (picture position in px), `gaze_data` (`[{x, y, t}]`, px, t in ms from
+  picture onset), `n_gaze_samples`, `prop_on_image`, `saccade_timing`.
+- `encoding_interest` / `practice_interest`: `interest` (yes/no), `rt`, plus the same item columns.
+- `calibration` / `validation` (`calibration_round`, `attempt`): `median_error_px`, `median_error_viewport`,
+  `percent_in_roi`, `raw_gaze`, `samples_per_sec`. Final drift check: `validation_end`.
+- `video`: which video, how many times it was watched (one row per viewing).
+
+Saved to Google Drive by DataPipe as `memory_encoding_et_<pid>_<timestamp>.json`.
+
+## Files
+- `js/experiment.js`: reads the spreadsheet and builds the timeline
+- `js/plugin-animal-calibration.js`: animal calibration and validation plugin for SaccadeJS
+- `lists/encoding_CB1.csv`: trial list (the `.jpg` names in the sheet map to the `.jpeg` files in `Images/`)
+- `Images/`, `videos/`: stimuli
+
+## Before collecting data
+- Set `maxerr` from pilot data; 0.15 is a placeholder.
+- Run one real session and check that the file appears in Google Drive.

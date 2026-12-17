@@ -1,0 +1,180 @@
+body {
+  background: #f4f1ea;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: #222;
+}
+
+.page {
+  max-width: 720px;
+  margin: 0 auto;
+  text-align: left;
+  line-height: 1.5;
+}
+.page h1 { margin-bottom: 0.2em; }
+.kicker {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 0.8em;
+  color: #777;
+  margin-bottom: 0;
+}
+.note {
+  background: #fff6d6;
+  border-left: 4px solid #e8b400;
+  padding: 8px 12px;
+}
+.friends { font-size: 64px; letter-spacing: 12px; }
+
+/* ---------- animal calibration ---------- */
+.ac-stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 40%, #e9f6ff 0%, #c9e6fb 100%);
+  cursor: none;
+}
+.ac-animal {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  user-select: none;
+  transform: scale(0);
+  transition: transform 350ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.ac-animal.in { transform: scale(1); }
+.ac-animal.hold { transform: scale(1); animation: ac-wiggle 900ms ease-in-out infinite; }
+.ac-animal.out { transform: scale(0); transition-duration: 220ms; }
+/* The animal's centre is the calibration point; this small dot marks it for the eyes. */
+.ac-animal::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: #d9264a;
+  box-shadow: 0 0 0 2px #fff;
+}
+@keyframes ac-wiggle {
+  0%, 100% { transform: rotate(-7deg) scale(1); }
+  50% { transform: rotate(7deg) scale(1.06); }
+}
+.ac-gaze {
+  position: fixed;
+  left: -9px;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(255, 60, 60, 0.6);
+  border: 2px solid #fff;
+  pointer-events: none;
+  display: none;
+  z-index: 10;
+}
+.ac-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+}
+
+/* ---------- encoding ---------- */
+.fixation { font-size: 60px; font-weight: 300; }
+#jspsych-image-keyboard-response-stimulus {
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 18px;
+}
+.summary dt { font-weight: 600; }
+.summary dd { margin: 0; }
+
+/* ---------- instruction pages ---------- */
+.page.center { text-align: center; }
+.page.center ol, .page.center ul { text-align: left; display: inline-block; }
+.checklist { list-style: none; padding-left: 0; }
+.checklist li { margin: 10px 0; font-size: 1.1em; }
+.big-steps li { margin: 10px 0; font-size: 1.1em; }
+.hint { color: #666; font-size: 0.9em; }
+.btn-primary { background: #2a6df4; color: #fff; border-color: #2a6df4; }
+.btn-primary:hover { background: #1f58cc; }
+.jspsych-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.red-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #d9264a;
+  box-shadow: 0 0 0 2px #fff;
+  vertical-align: middle;
+}
+.dodont { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.dodont > div { background: #fff; border-radius: 10px; padding: 4px 18px 10px; }
+.dodont li { margin: 6px 0; }
+.jspsych-instructions-nav { margin-top: 24px; }
+
+/* Mini "screen" with an animal hopping between positions (calibration instructions, step 3). */
+.cal-demo {
+  position: relative;
+  width: 420px;
+  height: 240px;
+  margin: 10px auto 20px;
+  border: 8px solid #333;
+  border-radius: 10px;
+  background: radial-gradient(circle at 50% 40%, #e9f6ff 0%, #c9e6fb 100%);
+  overflow: hidden;
+}
+.cal-demo-animal {
+  position: absolute;
+  font-size: 54px;
+  line-height: 1;
+  width: 60px;
+  height: 60px;
+  margin: -30px 0 0 -30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: cal-hop 6s infinite;
+}
+.cal-demo-animal .red-dot { position: absolute; left: 50%; top: 50%; margin: -6px 0 0 -6px; }
+@keyframes cal-hop {
+  0%   { left: 15%; top: 20%; transform: scale(0); }
+  4%, 20% { left: 15%; top: 20%; transform: scale(1); }
+  24%  { left: 15%; top: 20%; transform: scale(0); }
+  25%  { left: 85%; top: 25%; transform: scale(0); }
+  29%, 45% { left: 85%; top: 25%; transform: scale(1); }
+  49%  { left: 85%; top: 25%; transform: scale(0); }
+  50%  { left: 50%; top: 55%; transform: scale(0); }
+  54%, 70% { left: 50%; top: 55%; transform: scale(1); }
+  74%  { left: 50%; top: 55%; transform: scale(0); }
+  75%  { left: 20%; top: 80%; transform: scale(0); }
+  79%, 95% { left: 20%; top: 80%; transform: scale(1); }
+  99%, 100% { left: 20%; top: 80%; transform: scale(0); }
+}
+
+/* ---------- interest question ---------- */
+.interest-q { font-size: 28px; max-width: 700px; margin: 0 auto 30px; }
+.thumb-btn {
+  width: 200px;
+  height: 200px;
+  margin: 0 24px;
+  border-radius: 20px;
+  background: #fff;
+  border: 3px solid #ddd;
+  transition: transform 120ms, border-color 120ms;
+}
+.thumb-btn:hover { transform: scale(1.05); border-color: #2a6df4; }
+.thumb { font-size: 120px; line-height: 1; }
+
+/* ---------- videos ---------- */
+#jspsych-video-button-response-stimulus { border-radius: 8px; background: #000; }

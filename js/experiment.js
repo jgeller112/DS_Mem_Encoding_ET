@@ -1,0 +1,604 @@
+/* Memory & context encoding with webcam eye tracking (jsPsych 8 + SaccadeJS + DataPipe).
+ *
+ * The order of screens comes from lists/encoding_CB1.csv (Gorilla-style spreadsheet):
+ *   display               what runs
+ *   Start                 welcome → fullscreen → intro video (1_Intro)
+ *   Practice              (first one) demo video (2_EncDemo); each row: fixation → picture 5 s → interest question
+ *   End_of_prac           video 3_TYpractice
+ *   Start_Encoding        video 4_BeginEnc
+ *   ET_instr              eye-tracking instructions → camera check → timing check
+ *   Cal_instr             step-by-step calibration instructions
+ *   Calibration           animal calibration → validation (→ one retry if poor). After a break: reminder first.
+ *   Encoding_Instructions instructions for the main task
+ *   Encoding              fixation → picture 5 s (gaze recorded) → interest question (👍 / 👎)
+ *   Break                 rest screen
+ *   End                   drift check → video 5_TYenc → finish (data saved to DataPipe)
+ * Rows sharing a randomise_trials number are shuffled among their own positions (Gorilla rule),
+ * so breaks and recalibrations stay put while the 60 pictures are randomised across all blocks.
+ *
+ * URL options, e.g. index.html?pid=P01
+ *   pid=ID         participant id (random if missing)
+ *   mouse=1        no webcam: mouse pointer stands in for gaze (testing)
+ *   debug=1        show the gaze dot, camera diagnostics and a summary at the end
+ *   skipvideos=1   Continue button is active while videos play (piloting)
+ *   duration=ms    picture duration (default 5000)
+ *   fixation=ms    fixation cross before each picture (default 1000; 0 = none)
+ *   maxerr=x       recalibrate if validation error > x × screen diagonal (default 0.15)
+ *   timesync=0     skip the screen/camera timing check
+ *   fullscreen=0   stay in a window
+ *   save=local     download the data file instead of sending it to DataPipe
+ *   expid=ID       DataPipe experiment ID (overrides DATAPIPE_EXPERIMENT_ID below)
+ */
+
+/* DataPipe (https://pipe.jspsych.org) sends the data to your Google Drive.
+ * Leave it "" to download the file locally instead. */
+const DATAPIPE_EXPERIMENT_ID = "NkwHLgr7HpTR";
+const LIST_FILE = "lists/encoding_CB1.csv";
+const IMAGE_DIR = "Images/";
+const VIDEOS = {
+  intro: "videos/1_Intro.mp4",
+  demo: "videos/2_EncDemo.mp4",
+  endPractice: "videos/3_TYpractice.mp4",
+  beginEncoding: "videos/4_BeginEnc.mp4",
+  end: "videos/5_TYenc.mp4",
+};
+
+(async function () {
+  "use strict";
+
+  const q = new URLSearchParams(window.location.search);
+  const flag = (k, d) => (q.has(k) ? !["0", "false", "no", "off"].includes(q.get(k).toLowerCase()) : d);
+  const num = (k, d) => (Number.isFinite(parseFloat(q.get(k))) ? parseFloat(q.get(k)) : d);
+  const CONFIG = {
+    mouse: flag("mouse", false),
+    debug: flag("debug", false),
+    skipVideos: flag("skipvideos", false),
+    timesync: flag("timesync", true),
+    fullscreen: flag("fullscreen", true),
+    imageMs: num("duration", 5000),
+    fixationMs: num("fixation", 1000),
+    maxError: num("maxerr", 0.15),
+    pipeId: q.get("expid") || DATAPIPE_EXPERIMENT_ID,
+  };
+  const USE_PIPE = !!CONFIG.pipeId && q.get("save") !== "local";
+  const GAZE = CONFIG.mouse ? "mouse" : "saccade";
+  const IMG_ID = "jspsych-image-keyboard-response-stimulus"; // the <img> the image plugin draws
+
+  const PID = q.get("pid") || Math.random().toString(36).slice(2, 10);
+  const STAMP = new Date().toISOString().replace(/[:.]/g, "-");
+  const FILENAME = `memory_encoding_et_${PID}_${STAMP}.json`; // unique, so DataPipe never rejects it
+
+  // ---------------------------------------------------------------- load the spreadsheet
+  let rows;
+  try {
+    const res = await fetch(LIST_FILE);
+    if (!res.ok) throw new Error(res.status + " " + res.statusText);
+    rows = parseCSV(await res.text());
+  } catch (e) {
+    document.body.innerHTML = `<p style="padding:40px;font-family:sans-serif">Could not load ${LIST_FILE} (${e.message}).
+      Open the experiment through a web server (GitHub Pages, or <code>python3 -m http.server</code>), not as a file.</p>`;
+    return;
+  }
+
+  const extensions = [];
+  if (!CONFIG.mouse) extensions.push({ type: jsPsychExtensionSaccade, params: { mode: "live" } });
+  if (USE_PIPE) {
+    // Streams each trial to DataPipe as it finishes; writes the complete file when the timeline ends.
+    extensions.push({ type: jsPsychExtensionPipe, params: { experiment_id: CONFIG.pipeId, filename: FILENAME, format: "json" } });
+  }
+  const jsPsych = initJsPsych({ extensions });
+  jsPsych.data.addProperties({
+    participant_id: PID,
+    list: LIST_FILE,
+    gaze_source: GAZE,
+    save_mode: USE_PIPE ? "datapipe" : "local",
+    url_params: window.location.search,
+  });
+
+  rows = gorillaRandomise(rows, jsPsych.randomization.shuffle);
+  const imagePath = (name) => IMAGE_DIR + name.replace(/\.jpe?g$/i, ".jpeg"); // sheet says .jpg, files are .jpeg
+  const nEncoding = rows.filter((r) => r.display === "Encoding").length;
+  const nBlocks = rows.filter((r) => r.display === "Break").length + 1;
+
+  const pct = (v) => (v == null ? "n/a" : (100 * v).toFixed(1) + "% of screen diagonal");
+  const page = (html, extraClass = "") => `<div class="page ${extraClass}">${html}</div>`;
+
+  // ---------------------------------------------------------------- building blocks
+  function video(key, label) {
+    const w = () => Math.round(Math.min(window.innerWidth * 0.85, (window.innerHeight - 160) * (16 / 9)));
+    return {
+      timeline: [
+        {
+          type: jsPsychVideoButtonResponse,
+          stimulus: [VIDEOS[key]],
+          width: w,
+          autoplay: true,
+          controls: false,
+          choices: ["↻ Watch again", "Continue →"],
+          button_html: (choice, i) => `<button class="jspsych-btn ${i === 1 ? "btn-primary" : ""}">${choice}</button>`,
+          prompt: `<p class="hint">The <strong>Continue</strong> button turns on when the video ends.</p>`,
+          response_allowed_while_playing: CONFIG.skipVideos,
+          data: { phase: "video", video: key, video_label: label },
+        },
+      ],
+      loop_function: (d) => d.values()[0].response === 0, // "Watch again"
+    };
+  }
+
+  const fixation = (phase) => ({
+    type: jsPsychHtmlKeyboardResponse,
+    stimulus: `<div class="fixation">+</div>`,
+    choices: "NO_KEYS",
+    trial_duration: CONFIG.fixationMs,
+    data: { phase: phase + "_fixation" },
+  });
+
+  const itemData = (r) => ({
+    background: r.Background,
+    object: r.Object,
+    composite_image: imagePath(r.Composite_Image),
+    condition: r.Condition,
+    emotion: (r.Condition || "").split("-")[0],
+    object_side: (r.Condition || "").split("-")[1],
+    stimulus_status: r.stimulus_status,
+  });
+
+  let encodingCount = 0;
+  let practiceCount = 0;
+  let block = 1;
+
+  function pictureTrial(r, phase) {
+    const record = phase === "encoding" && !CONFIG.mouse;
+    return {
+      type: jsPsychImageKeyboardResponse,
+      stimulus: imagePath(r.Composite_Image),
+      stimulus_height: () => Math.round(window.innerHeight * 0.8),
+      maintain_aspect_ratio: true,
+      choices: "NO_KEYS",
+      trial_duration: CONFIG.imageMs,
+      render_on_canvas: false,
+      // SaccadeJS records gaze for the whole 5 s and the picture's position on screen (saccade_targets).
+      extensions: record ? [{ type: jsPsychExtensionSaccade, params: { targets: [`#${IMG_ID}`] } }] : [],
+      data: { phase, ...itemData(r) },
+      on_load: () => {
+        const el = document.getElementById(IMG_ID);
+        const b = el && el.getBoundingClientRect();
+        window.__imgRect = b ? { x: b.x, y: b.y, width: b.width, height: b.height, top: b.top, bottom: b.bottom, left: b.left, right: b.right } : null;
+        if (phase === "encoding" && CONFIG.mouse) {
+          const t0 = performance.now();
+          const samples = (window.__mouseSamples = []);
+          window.__mouseHandler = (e) => samples.push({ x: e.clientX, y: e.clientY, t: Math.round(performance.now() - t0) });
+          window.addEventListener("pointermove", window.__mouseHandler);
+        }
+      },
+      on_finish: (data) => {
+        if (phase === "practice") {
+          data.practice_trial = ++practiceCount;
+          return;
+        }
+        data.block = block;
+        data.encoding_trial = ++encodingCount;
+        if (CONFIG.mouse) {
+          window.removeEventListener("pointermove", window.__mouseHandler);
+          data.gaze_data = window.__mouseSamples;
+        } else {
+          data.gaze_data = data.saccade_data;
+        }
+        data.image_rect = (data.saccade_targets && data.saccade_targets[`#${IMG_ID}`]) || window.__imgRect;
+        const R = data.image_rect;
+        const g = data.gaze_data || [];
+        data.n_gaze_samples = g.length;
+        data.prop_on_image = R && g.length ? g.filter((s) => s.x >= R.left && s.x <= R.right && s.y >= R.top && s.y <= R.bottom).length / g.length : null;
+      },
+    };
+  }
+
+  function interestTrial(r, phase) {
+    return {
+      type: jsPsychHtmlButtonResponse,
+      stimulus: `<p class="interest-q">Would you be interested in learning more about this picture?</p>`,
+      choices: ["yes", "no"],
+      button_html: (choice) =>
+        `<button class="jspsych-btn thumb-btn" aria-label="${choice}"><span class="thumb">${choice === "yes" ? "👍" : "👎"}</span></button>`,
+      data: { phase: phase + "_interest", ...itemData(r) },
+      on_finish: (data) => {
+        data.interest = data.response === 0 ? "yes" : "no";
+        if (phase === "encoding") {
+          data.block = block;
+          data.encoding_trial = encodingCount;
+        } else data.practice_trial = practiceCount;
+      },
+    };
+  }
+
+  // ----- eye tracking: setup, calibration, validation -----
+  const animalBase = { type: jsPsychAnimalCalibration, gaze_source: GAZE, show_gaze: CONFIG.debug };
+  let calibrationRound = 0;
+
+  function calibrationBlock() {
+    calibrationRound++;
+    const round = calibrationRound;
+    const steps = [];
+    if (round > 1) {
+      steps.push({
+        type: jsPsychHtmlButtonResponse,
+        stimulus: page(`
+          <div class="friends">🐰🐸🦉</div>
+          <h2>Quick re-calibration</h2>
+          <p>The animals are back. Same as before:</p>
+          <ol class="big-steps">
+            <li>Sit the same way as before: centered, about an arm's length from the screen.</li>
+            <li>Look at the <span class="red-dot"></span> <strong>red dot</strong> on each animal until it disappears.</li>
+            <li>Move <strong>only your eyes</strong>. Keep your head still.</li>
+          </ol>`, "center"),
+        choices: ["Start"],
+        data: { phase: "recalibration_reminder", calibration_round: round },
+      });
+    }
+    steps.push({ ...animalBase, mode: "calibrate", data: { phase: "calibration", calibration_round: round, attempt: 1 } });
+    steps.push({ ...animalBase, mode: "validate", data: { phase: "validation", calibration_round: round, attempt: 1 } });
+    if (!CONFIG.mouse) {
+      steps.push({
+        timeline: [
+          {
+            type: jsPsychHtmlButtonResponse,
+            stimulus: page(`
+              <div class="friends">🐶🐱</div>
+              <h2>Let's try that once more</h2>
+              <p>The computer could not follow your eyes well enough yet. This often helps:</p>
+              <ul class="checklist">
+                <li>💡 Light on your face (no bright window behind you)</li>
+                <li>📏 About an arm's length from the screen, face in the middle</li>
+                <li>👀 Keep your eyes on the red dot until the animal disappears</li>
+                <li>🧍 Keep your head still. Move only your eyes.</li>
+              </ul>`, "center"),
+            choices: ["Try again"],
+            data: { phase: "calibration_retry_intro", calibration_round: round },
+          },
+          { ...animalBase, mode: "calibrate", data: { phase: "calibration", calibration_round: round, attempt: 2 } },
+          { ...animalBase, mode: "validate", data: { phase: "validation", calibration_round: round, attempt: 2 } },
+        ],
+        conditional_function: () => {
+          const v = jsPsych.data.get().filter({ phase: "validation", calibration_round: round }).last(1).values()[0];
+          return !v || v.median_error_viewport == null || v.median_error_viewport > CONFIG.maxError;
+        },
+      });
+    }
+    return { timeline: steps };
+  }
+
+  function etSetup() {
+    const t = [
+      {
+        type: jsPsychHtmlButtonResponse,
+        stimulus: page(`
+          <p class="kicker">Eye tracking</p>
+          <h1>Using your webcam to follow your eyes</h1>
+          <p>In the next part, your webcam will estimate <strong>where on the screen you are looking</strong>.</p>
+          <ul class="checklist">
+            <li>🔒 The video stays on your computer. It is <strong>never recorded, saved or sent</strong> anywhere. Only the estimated screen positions are saved.</li>
+            <li>📷 Your browser will ask to use the camera. Please click <strong>Allow</strong>.</li>
+            <li>💻 Use a laptop or desktop computer (Chrome or Edge work best).</li>
+          </ul>`),
+        choices: ["Continue"],
+        data: { phase: "et_instructions" },
+      },
+    ];
+    if (!CONFIG.mouse) {
+      t.push({
+        type: jsPsychSaccadePreview,
+        instructions: `<h2>Camera check</h2>
+          <p>Move so that your <strong>face is in the middle</strong> of the picture and <strong>both eyes</strong> are clearly visible in the strip below it.</p>
+          <p>Then press <strong>Ready</strong>.</p>`,
+        button_text: "Ready",
+        face_timeout: 60000,
+        show_diagnostics: CONFIG.debug,
+        data: { phase: "camera_check" },
+      });
+      if (CONFIG.timesync) {
+        t.push({
+          type: jsPsychSaccadeTimeSync,
+          instructions: page(`<h2>Timing check (about 15 seconds)</h2>
+            <p>The screen will switch between <strong>black and white</strong> about once a second.
+            This measures the small delay between your screen and your camera.</p>
+            <p>Just keep facing the screen. You don't need to do anything.</p>`),
+          button_text: "Start",
+          data: { phase: "timesync" },
+        });
+      }
+    }
+    return { timeline: t };
+  }
+
+  // Calibration instructions: one idea per page, with a moving example.
+  const calibrationInstructions = {
+    type: jsPsychInstructions,
+    show_clickable_nav: true,
+    button_label_previous: "Back",
+    button_label_next: "Next",
+    data: { phase: "calibration_instructions" },
+    pages: [
+      page(`
+        <p class="kicker">Calibration · step 1 of 4</p>
+        <h1>Teaching the computer where you look</h1>
+        <p>Before the pictures, the computer needs to learn what your eyes look like when you look at
+        different places on the screen. This is called <strong>calibration</strong>.</p>
+        <p>It takes about <strong>1 minute</strong>. All you have to do is <strong>look at animals</strong>.</p>`),
+      page(`
+        <p class="kicker">Calibration · step 2 of 4</p>
+        <h1>Get comfortable first</h1>
+        <ul class="checklist">
+          <li>📏 Sit about an <strong>arm's length</strong> from the screen.</li>
+          <li>🙂 Keep your face in the <strong>middle</strong> of the screen, looking straight ahead.</li>
+          <li>💡 Make sure your face is <strong>well lit</strong>, with no bright window behind you.</li>
+          <li>🪑 Find a position you can <strong>hold still</strong> for the rest of the study.</li>
+        </ul>`),
+      page(`
+        <p class="kicker">Calibration · step 3 of 4</p>
+        <h1>Look at the red dot on each animal</h1>
+        <div class="cal-demo" aria-hidden="true">
+          <span class="cal-demo-animal">🐸<span class="red-dot"></span></span>
+        </div>
+        <p>Animals will pop up <strong>one at a time</strong> in different places on the screen.</p>
+        <p><strong>Look right at the <span class="red-dot"></span> red dot</strong> in the middle of each animal and
+        <strong>keep looking at it until the animal disappears</strong>. Then look for the next one.</p>`, "center"),
+      page(`
+        <p class="kicker">Calibration · step 4 of 4</p>
+        <h1>A few simple rules</h1>
+        <div class="dodont">
+          <div><h3>✅ Do</h3><ul>
+            <li>Move <strong>only your eyes</strong></li>
+            <li>Keep looking at the red dot until the animal is gone</li>
+            <li>Keep your head still</li>
+          </ul></div>
+          <div><h3>❌ Don't</h3><ul>
+            <li>Move your head or lean in</li>
+            <li>Click or press keys (it moves on by itself)</li>
+            <li>Look away or talk</li>
+          </ul></div>
+        </div>
+        <p>After the first set of animals, a few more will appear to <strong>check</strong> the calibration. Do exactly the same thing.
+        If the check is not accurate enough, you will repeat it once.</p>
+        <p><strong>Press Next when you are ready to start.</strong></p>`),
+    ],
+  };
+
+  // ---------------------------------------------------------------- build the timeline from the sheet
+  const timeline = [];
+  const allImages = [...new Set(rows.filter((r) => r.Composite_Image).map((r) => imagePath(r.Composite_Image)))];
+
+  timeline.push({
+    type: jsPsychPreload,
+    images: allImages,
+    video: Object.values(VIDEOS),
+    show_progress_bar: true,
+    message: "<p>Loading the study… this can take a minute.</p>",
+    data: { phase: "preload" },
+  });
+
+  let practiceStarted = false;
+  for (const r of rows) {
+    switch (r.display) {
+      case "Start":
+        timeline.push({
+          type: jsPsychHtmlButtonResponse,
+          stimulus: page(`
+            <h1>Welcome!</h1>
+            <p>Thank you for taking part. This study takes about <strong>20 minutes</strong>.</p>
+            ${CONFIG.mouse ? `<p class="note"><strong>Mouse mode:</strong> the mouse pointer stands in for gaze and the camera is not used.</p>` : ""}
+            <ul class="checklist">
+              <li>🔊 Turn your <strong>sound on</strong>. There are videos with instructions.</li>
+              <li>🤫 Find a quiet place where you won't be interrupted.</li>
+              <li>📵 Close other programs and put your phone away.</li>
+            </ul>`),
+          choices: ["Start"],
+          data: { phase: "welcome" },
+        });
+        if (CONFIG.fullscreen) {
+          timeline.push({
+            type: jsPsychFullscreen,
+            fullscreen_mode: true,
+            message: page(`<p>The study runs in full screen.</p>`),
+            button_label: "Go full screen",
+            data: { phase: "fullscreen" },
+          });
+        }
+        timeline.push(video("intro", "Introduction"));
+        break;
+
+      case "Practice":
+        if (!practiceStarted) {
+          practiceStarted = true;
+          timeline.push(video("demo", "How the task works"));
+          timeline.push({
+            type: jsPsychHtmlButtonResponse,
+            stimulus: page(`<h2>Practice</h2>
+              <p>Let's practise. You will see a picture for 5 seconds. Just look at it.</p>
+              <p>Then you will be asked: <em>Would you be interested in learning more about this picture?</em>
+              Click 👍 for yes or 👎 for no.</p>`),
+            choices: ["Start practice"],
+            data: { phase: "practice_instructions" },
+          });
+        }
+        if (CONFIG.fixationMs > 0) timeline.push(fixation("practice"));
+        timeline.push(pictureTrial(r, "practice"));
+        timeline.push(interestTrial(r, "practice"));
+        break;
+
+      case "End_of_prac":
+        timeline.push(video("endPractice", "End of practice"));
+        break;
+
+      case "Start_Encoding":
+        timeline.push(video("beginEncoding", "Begin main task"));
+        break;
+
+      case "ET_instr":
+        timeline.push(etSetup());
+        break;
+
+      case "Cal_instr":
+        timeline.push(calibrationInstructions);
+        break;
+
+      case "Calibration":
+        timeline.push(calibrationBlock());
+        break;
+
+      case "Encoding_Instructions":
+        timeline.push({
+          type: jsPsychHtmlButtonResponse,
+          stimulus: page(`<h2>Now the real task</h2>
+            <p>You will see <strong>${nEncoding} pictures</strong>, in ${nBlocks} parts with short breaks in between.</p>
+            <ol class="big-steps">
+              ${CONFIG.fixationMs > 0 ? "<li>A <strong>+</strong> appears in the middle of the screen. Look at it.</li>" : ""}
+              <li>A picture appears for 5 seconds. <strong>Look at it naturally</strong>, wherever you like.</li>
+              <li>Then answer: <em>Would you be interested in learning more about this picture?</em> 👍 or 👎</li>
+            </ol>
+            <p>Please keep your head still and stay in the same position.</p>`),
+          choices: ["Begin"],
+          data: { phase: "encoding_instructions" },
+        });
+        break;
+
+      case "Encoding":
+        if (CONFIG.fixationMs > 0) timeline.push(fixation("encoding"));
+        timeline.push(pictureTrial(r, "encoding"));
+        timeline.push(interestTrial(r, "encoding"));
+        break;
+
+      case "Break":
+        timeline.push({
+          type: jsPsychHtmlButtonResponse,
+          stimulus: () =>
+            page(`<div class="friends">☕</div>
+            <h2>Time for a short break</h2>
+            <p>You have finished <strong>part ${block} of ${nBlocks}</strong>.</p>
+            <p>Rest your eyes for a moment. When you continue, you will do a quick calibration with the animals,
+            so please return to the <strong>same position</strong> as before.</p>`, "center"),
+          choices: ["Continue"],
+          data: { phase: "break" },
+          on_finish: (data) => {
+            data.block = block;
+            block++;
+          },
+        });
+        break;
+
+      case "End":
+        timeline.push({
+          type: jsPsychHtmlButtonResponse,
+          stimulus: page(`<div class="friends">🐶🐱🐼</div><h2>Almost done!</h2>
+            <p>Follow the animals one last time. Look at the red dot on each one.</p>`, "center"),
+          choices: ["Start"],
+          data: { phase: "drift_intro" },
+        });
+        timeline.push({
+          ...animalBase,
+          mode: "validate",
+          points: [[50, 50], [20, 20], [80, 20], [20, 80], [80, 80]],
+          data: { phase: "validation_end" },
+        });
+        if (CONFIG.fullscreen) {
+          timeline.push({ type: jsPsychFullscreen, fullscreen_mode: false, delay_after: 0, data: { phase: "fullscreen_exit" } });
+        }
+        timeline.push(video("end", "Thank you"));
+        break;
+
+      default:
+        if (r.display) console.warn("Unknown display in spreadsheet:", r.display);
+    }
+  }
+
+  // ---------------------------------------------------------------- finish + save
+  const save = () => jsPsych.data.get().localSave("json", FILENAME);
+  timeline.push({
+    type: jsPsychHtmlButtonResponse,
+    stimulus: () => {
+      const enc = jsPsych.data.get().filter({ phase: "encoding" }).values();
+      const interest = jsPsych.data.get().filter({ phase: "encoding_interest" }).values();
+      const onImg = enc.map((d) => d.prop_on_image).filter(Number.isFinite);
+      const vals = jsPsych.data.get().filter({ phase: "validation" }).values();
+      const ve = jsPsych.data.get().filter({ phase: "validation_end" }).last(1).values()[0];
+      const rowsHtml = [
+        ["Participant", PID],
+        ["Pictures shown", enc.length],
+        ["Interested (👍)", `${interest.filter((d) => d.interest === "yes").length} of ${interest.length}`],
+        ["Mean gaze samples / picture", enc.length ? Math.round(enc.reduce((a, d) => a + (d.n_gaze_samples || 0), 0) / enc.length) : "n/a"],
+        ["Mean proportion of gaze on picture", onImg.length ? (onImg.reduce((a, b) => a + b, 0) / onImg.length).toFixed(2) : "n/a"],
+        ...vals.map((v) => [`Validation (round ${v.calibration_round}, try ${v.attempt})`, pct(v.median_error_viewport)]),
+      ];
+      if (ve) rowsHtml.push(["Validation at end", pct(ve.median_error_viewport)]);
+      const msg = USE_PIPE
+        ? "Press <strong>Finish</strong> to save your data, and keep this page open until it says the data are saved."
+        : "Please download your data file.";
+      return page(`<h1>Thank you!</h1><p>The study is complete. ${msg}</p>
+        ${CONFIG.debug ? `<dl class="summary">${rowsHtml.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>` : ""}`);
+    },
+    choices: [USE_PIPE ? "Finish" : "Download data"],
+    data: { phase: "end" },
+    on_finish: () => {
+      if (!USE_PIPE) save();
+    },
+  });
+  // Local mode only: stay on a re-download screen. With DataPipe the timeline must END here,
+  // because the extension writes the final file when the experiment finishes.
+  if (!USE_PIPE) {
+    timeline.push({
+      timeline: [
+        {
+          type: jsPsychHtmlButtonResponse,
+          stimulus: page(`<h2>Data downloaded</h2><p>Look in your Downloads folder for a file starting with <code>memory_encoding_et_${PID}</code>.</p>`),
+          choices: ["Download again"],
+          data: { phase: "done" },
+          on_finish: save,
+        },
+      ],
+      loop_function: () => true,
+    });
+  }
+
+  window.ET = { jsPsych, CONFIG, rows };
+  jsPsych.run(timeline);
+
+  // ---------------------------------------------------------------- helpers
+  function parseCSV(text) {
+    const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim() !== "");
+    const split = (line) => {
+      const out = [];
+      let cur = "", quoted = false;
+      for (let i = 0; i < line.length; i++) {
+        const c = line[i];
+        if (quoted) {
+          if (c === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+          else if (c === '"') quoted = false;
+          else cur += c;
+        } else if (c === '"') quoted = true;
+        else if (c === ",") { out.push(cur); cur = ""; }
+        else cur += c;
+      }
+      out.push(cur);
+      return out.map((s) => s.trim());
+    };
+    const head = split(lines[0]);
+    return lines.slice(1).map((l) => {
+      const v = split(l);
+      return Object.fromEntries(head.map((h, i) => [h, v[i] ?? ""]));
+    });
+  }
+
+  // Gorilla's randomise_trials: rows with the same number swap among their own positions.
+  function gorillaRandomise(list, shuffle) {
+    const out = list.slice();
+    const groups = {};
+    list.forEach((r, i) => {
+      const g = (r.randomise_trials || "").trim();
+      if (g) (groups[g] = groups[g] || []).push(i);
+    });
+    for (const idx of Object.values(groups)) {
+      const shuffled = shuffle(idx.map((i) => list[i]));
+      idx.forEach((pos, k) => (out[pos] = shuffled[k]));
+    }
+    return out;
+  }
+})();
