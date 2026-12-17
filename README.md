@@ -38,7 +38,7 @@ The webcam needs http://localhost or https.
 | `pid` | (asked) | username; skips the username screen |
 | `mouse=1` | off | no webcam; the mouse stands in for gaze (testing) |
 | `debug=1` | off | gaze dot, camera diagnostics, summary at the end |
-| `manual=1` | off | researcher-paced calibration: each animal waits for **Space**/Enter or a click (e.g. via Zoom remote control) |
+| `manual` | on | each calibration animal waits until **SPACE** is pressed while the participant looks at its red dot (the participant presses it, or a researcher via Zoom remote control). `manual=0` = timed (each animal moves on by itself) |
 | `calvideo=0` | on | text calibration instructions instead of the narrated video |
 | `skipvideos=1` | off | Continue is active while videos play (piloting) |
 | `duration` | 5000 | picture duration (ms) |

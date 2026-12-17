@@ -20,7 +20,7 @@
  *   pid=ID         username (skips the username screen; otherwise participants type one in)
  *   mouse=1        no webcam: mouse pointer stands in for gaze (testing)
  *   debug=1        show the gaze dot, camera diagnostics and a summary at the end
- *   manual=1       researcher-paced calibration: each animal waits for Space/Enter (e.g. over Zoom remote control)
+ *   manual=0       timed calibration (default is manual: each animal waits for SPACE, pressed by the participant or a researcher over Zoom)
  *   calvideo=0     use the 4 text pages instead of the narrated calibration video
  *   skipvideos=1   Continue button is active while videos play (piloting)
  *   duration=ms    picture duration (default 5000)
@@ -61,7 +61,7 @@ const VIDEOS = {
     mouse: flag("mouse", false),
     debug: flag("debug", false),
     skipVideos: flag("skipvideos", false),
-    manual: flag("manual", false),
+    manual: flag("manual", true), // default: each animal waits for SPACE (participant, or researcher over Zoom); manual=0 = timed
     calVideo: flag("calvideo", true),
     timesync: flag("timesync", true),
     fullscreen: flag("fullscreen", true),
@@ -288,11 +288,11 @@ const VIDEOS = {
   const animalBase = { type: jsPsychAnimalCalibration, gaze_source: GAZE, show_gaze: CONFIG.debug, manual_advance: CONFIG.manual };
   // Wording that depends on who paces the calibration.
   const untilGone = CONFIG.manual
-    ? "until the researcher moves on to the next animal"
+    ? ", press the <strong>SPACE bar</strong>, and keep looking until the animal disappears"
     : "until it disappears";
   const researcherNote = CONFIG.manual
-    ? `<p class="note"><strong>The researcher will guide you.</strong> They will tell you which animal to look at, and each animal
-       stays on the screen until the researcher moves on. You don't need to press anything.</p>`
+    ? `<p class="note"><strong>Each animal waits for you.</strong> When you are looking right at its red dot, press the
+       <strong>SPACE bar</strong>. Keep looking until the animal disappears. (If a researcher is with you on Zoom, they may press it for you.)</p>`
     : "";
   let calibrationRound = 0;
 
@@ -434,7 +434,7 @@ const VIDEOS = {
           </ul></div>
           <div><h3>❌ Don't</h3><ul>
             <li>Move your head or lean in</li>
-            <li>Click or press keys (${CONFIG.manual ? "the researcher moves it on" : "it moves on by itself"})</li>
+            <li>${CONFIG.manual ? "Press SPACE before you are looking at the dot" : "Click or press keys (it moves on by itself)"}</li>
             <li>Look away or talk</li>
           </ul></div>
         </div>
