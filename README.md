@@ -18,7 +18,7 @@ The order of screens comes from `lists/encoding_CB1.csv` (one row per screen, `d
 | Cal_instr | narrated calibration video (`videos/calibration_instructions.mp4`, 73 s, captions); `calvideo=0` uses 4 text pages instead |
 | Calibration | animal calibration (13 points), then validation (9 points), with one retry if error > `maxerr` |
 | Encoding_Instructions | main-task instructions |
-| Encoding | fixation +, picture **5 s** (gaze recorded), then "Would you be interested in learning more about this picture?" 👍 / 👎 |
+| Encoding | centre dot (black → red, participant clicks it), picture **5 s** (gaze recorded), then "Would you be interested in learning more about this picture?" 👍 / 👎 |
 | Break | rest screen (every 15 pictures), followed by a quick recalibration |
 | End | 5-point drift check, video `5_TYenc`, finish and upload |
 
@@ -42,7 +42,7 @@ The webcam needs http://localhost or https.
 | `calvideo=0` | on | text calibration instructions instead of the narrated video |
 | `skipvideos=1` | off | Continue is active while videos play (piloting) |
 | `duration` | 5000 | picture duration (ms) |
-| `fixation` | 1000 | fixation cross before each picture (ms; 0 = none) |
+| `fixation` | 1000 | how long the centre dot stays black before turning red (ms; 0 = skip the dot screen). The participant clicks the red dot to see the picture; `rt` (red → click), `early_clicks`, `click_x/y` are saved on the `*_fixation` rows |
 | `maxerr` | 0.15 | recalibrate if validation error > this × screen diagonal |
 | `timesync=0` | on | skip the timing check |
 | `fullscreen=0` | on | don't go fullscreen |

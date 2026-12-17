@@ -3,14 +3,14 @@
  * The order of screens comes from lists/encoding_CB1.csv (Gorilla-style spreadsheet):
  *   display               what runs
  *   Start                 welcome → fullscreen → intro video (1_Intro)
- *   Practice              (first one) demo video (2_EncDemo); each row: fixation → picture 5 s → interest question
+ *   Practice              (first one) demo video (2_EncDemo); each row: click red dot → picture 5 s → interest question
  *   End_of_prac           video 3_TYpractice
  *   Start_Encoding        video 4_BeginEnc
  *   ET_instr              eye-tracking instructions → camera check → timing check
  *   Cal_instr             step-by-step calibration instructions
  *   Calibration           animal calibration → validation (→ one retry if poor). After a break: reminder first.
  *   Encoding_Instructions instructions for the main task
- *   Encoding              fixation → picture 5 s (gaze recorded) → interest question (👍 / 👎)
+ *   Encoding              click red dot → picture 5 s (gaze recorded) → interest question (👍 / 👎)
  *   Break                 rest screen
  *   End                   drift check → video 5_TYenc → finish (data saved to DataPipe)
  * Rows sharing a randomise_trials number are shuffled among their own positions (Gorilla rule),
@@ -24,7 +24,7 @@
  *   calvideo=0     use the 4 text pages instead of the narrated calibration video
  *   skipvideos=1   Continue button is active while videos play (piloting)
  *   duration=ms    picture duration (default 5000)
- *   fixation=ms    fixation cross before each picture (default 1000; 0 = none)
+ *   fixation=ms    time the centre dot stays black before turning red (default 1000; 0 = no dot screen)
  *   maxerr=x       recalibrate if validation error > x × screen diagonal (default 0.15)
  *   timesync=0     skip the screen/camera timing check
  *   fullscreen=0   stay in a window
@@ -139,12 +139,36 @@ const VIDEOS = {
     };
   }
 
+  // Central dot: black for CONFIG.fixationMs, then turns red; clicking the red dot shows the picture.
+  // Clicks before it turns red are ignored (counted in early_clicks).
   const fixation = (phase) => ({
     type: jsPsychHtmlKeyboardResponse,
-    stimulus: `<div class="fixation">+</div>`,
+    stimulus: `<div class="dot-instr">Please click on the red dot.</div>
+      <div id="fix-dot" class="fix-dot" role="button" aria-label="dot"></div>`,
     choices: "NO_KEYS",
-    trial_duration: CONFIG.fixationMs,
-    data: { phase: phase + "_fixation" },
+    trial_duration: null,
+    data: { phase: phase + "_fixation", black_ms: CONFIG.fixationMs },
+    on_load: () => {
+      const dot = document.getElementById("fix-dot");
+      const t0 = performance.now();
+      let redAt = null, early = 0;
+      const timer = setTimeout(() => {
+        dot.classList.add("red");
+        redAt = performance.now();
+      }, CONFIG.fixationMs);
+      dot.addEventListener("pointerdown", (e) => {
+        if (redAt === null) { early++; return; }
+        clearTimeout(timer);
+        const now = performance.now();
+        jsPsych.finishTrial({
+          rt: Math.round(now - redAt),               // from turning red to click
+          time_to_click_ms: Math.round(now - t0),     // from dot onset to click
+          early_clicks: early,
+          click_x: Math.round(e.clientX),
+          click_y: Math.round(e.clientY),
+        });
+      });
+    },
   });
 
   const itemData = (r) => ({
@@ -175,6 +199,7 @@ const VIDEOS = {
       extensions: record ? [{ type: jsPsychExtensionSaccade, params: { targets: [`#${IMG_ID}`] } }] : [],
       data: { phase, ...itemData(r) },
       on_load: () => {
+        if (!CONFIG.mouse) document.body.classList.add("hide-cursor");
         const el = document.getElementById(IMG_ID);
         const b = el && el.getBoundingClientRect();
         window.__imgRect = b ? { x: b.x, y: b.y, width: b.width, height: b.height, top: b.top, bottom: b.bottom, left: b.left, right: b.right } : null;
@@ -186,6 +211,7 @@ const VIDEOS = {
         }
       },
       on_finish: (data) => {
+        document.body.classList.remove("hide-cursor");
         if (phase === "practice") {
           data.practice_trial = ++practiceCount;
           return;
@@ -529,7 +555,7 @@ const VIDEOS = {
           stimulus: page(`<h2>Now the real task</h2>
             <p>You will see <strong>${nEncoding} pictures</strong>, in ${nBlocks} parts with short breaks in between.</p>
             <ol class="big-steps">
-              ${CONFIG.fixationMs > 0 ? "<li>A <strong>+</strong> appears in the middle of the screen. Look at it.</li>" : ""}
+              ${CONFIG.fixationMs > 0 ? '<li>A dot appears in the middle of the screen. When it turns <strong style="color:#e02424">red</strong>, click on it.</li>' : ""}
               <li>A picture appears for 5 seconds. <strong>Look at it naturally</strong>, wherever you like.</li>
               <li>Then answer: <em>Would you be interested in learning more about this picture?</em> 👍 or 👎</li>
             </ol>

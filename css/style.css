@@ -87,6 +87,13 @@ body {
 
 /* ---------- encoding ---------- */
 .fixation { font-size: 60px; font-weight: 300; }
+/* centre dot before each picture: black, then red and clickable */
+.dot-instr { position: fixed; top: 6vh; left: 0; right: 0; text-align: center; font-size: 28px; font-weight: 600; }
+.fix-dot { position: fixed; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px;
+  border-radius: 50%; background: #000; cursor: default; }
+.fix-dot::before { content: ""; position: absolute; inset: -20px; border-radius: 50%; } /* larger click area */
+.fix-dot.red { background: #e02424; cursor: pointer; }
+body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 #jspsych-image-keyboard-response-stimulus {
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
 }
