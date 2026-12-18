@@ -140,7 +140,9 @@ const VIDEOS = {
   const page = (html, extraClass = "") => `<div class="page ${extraClass}">${html}</div>`;
 
   // ---------------------------------------------------------------- building blocks
-  function video(key, label) {
+  // opts.replayEndsTrial: the replay button ends the trial (response 0) so the caller can loop
+  // something bigger (used after practice: replay = do the practice again).
+  function video(key, label, opts = {}) {
     const w = () => Math.round(Math.min(window.innerWidth * 0.85, (window.innerHeight - 160) * (16 / 9)));
     return {
       timeline: [
@@ -158,9 +160,10 @@ const VIDEOS = {
           // "Watch again" rewinds THIS video on the same screen (no new trial, so it can never
           // load a different file). Only the blue arrow ends the trial.
           on_load: () => {
+            window.__replays = 0;
+            if (opts.replayEndsTrial) return;
             const v = document.querySelector("#jspsych-video-button-response-stimulus");
             const btns = [...document.querySelectorAll(".icon-btn")];
-            window.__replays = 0;
             btns[0].addEventListener("click", (e) => {
               e.stopImmediatePropagation();
               e.preventDefault();
@@ -221,6 +224,8 @@ const VIDEOS = {
 
   let encodingCount = 0;
   let practiceCount = 0;
+  let practiceRound = 0;
+  const practiceTrials = [];
   let block = 1;
 
   function pictureTrial(r, phase) {
@@ -255,6 +260,7 @@ const VIDEOS = {
         data.image_loaded = window.__imgOK; // false = the picture had not loaded when the trial started
         if (phase === "practice") {
           data.practice_trial = ++practiceCount;
+          data.practice_round = practiceRound;
           return;
         }
         data.block = block;
@@ -295,7 +301,7 @@ const VIDEOS = {
             pic.interest = data.interest;
             pic.interest_rt = data.rt;
           }
-        } else data.practice_trial = practiceCount;
+        } else { data.practice_trial = practiceCount; data.practice_round = practiceRound; }
       },
     };
   }
@@ -557,14 +563,37 @@ const VIDEOS = {
             data: { phase: "practice_instructions" },
           });
         }
-        if (CONFIG.fixationMs > 0) timeline.push(fixation("practice"));
-        timeline.push(pictureTrial(r, "practice"));
-        timeline.push(interestTrial(r, "practice"));
+        // Collected here; added to the timeline (as a repeatable block) at End_of_prac.
+        if (CONFIG.fixationMs > 0) practiceTrials.push(fixation("practice"));
+        practiceTrials.push(pictureTrial(r, "practice"));
+        practiceTrials.push(interestTrial(r, "practice"));
         break;
 
-      case "End_of_prac":
-        timeline.push(video("endPractice", "End of practice"));
+      case "End_of_prac": {
+        // Practice trials + the "thanks for practicing" video. The replay button on that video
+        // repeats the whole practice; the blue arrow moves on.
+        const endVideo = video("endPractice", "End of practice", { replayEndsTrial: true });
+        timeline.push({
+          timeline: [
+            {
+              timeline: [{
+                type: jsPsychHtmlButtonResponse,
+                stimulus: page(`<h2>Practice again</h2><p>Here are the practice pictures again. Click the red dot,
+                  look at the picture, then answer 👍 or 👎.</p>`),
+                choices: ["Start practice"],
+                data: { phase: "practice_again" },
+              }],
+              conditional_function: () => practiceRound > 0,
+            },
+            { type: jsPsychHtmlKeyboardResponse, stimulus: "", choices: "NO_KEYS", trial_duration: 0,
+              on_start: () => { practiceRound++; }, data: { phase: "practice_round_start" } },
+            ...practiceTrials,
+            endVideo,
+          ],
+          loop_function: (d) => d.filter({ phase: "video", video: "endPractice" }).last(1).values()[0].response === 0,
+        });
         break;
+      }
 
       case "Start_Encoding":
         timeline.push(video("beginEncoding", "Begin main task"));
