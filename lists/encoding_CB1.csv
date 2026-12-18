@@ -1,8 +1,8 @@
 display,Design,Background,Condition,Composite_Image,Object,Composite,stimulus_status,randomise_trials
 Start,,,,,,,,
-Practice,,airport.jpeg,neg-left,airport.arrest.neg.left.jpg,arrest.jpeg,airport.a.n.l.jpeg,old,1
-Practice,,berber.jpeg,neg-right,berber.forkworms.neg.right.jpg,forkworms.jpeg,berber.forkworms.neg.right.jpeg,old,1
-Practice,,blanket.jpeg,neu-left,blanket.drum.neu.left.jpg,drum.jpeg,blanket.drum.neu.left.jpeg,old,1
+Practice,,airyroom.jpeg,neu-right,airyroom.seaweed.neu.right.jpg,seaweed.jpeg,airyroom.seaweed.neu.right.jpeg,old,1
+Practice,,arizona.jpeg,neu-left,arizona.fishnet.neu.left.jpg,fishnet.jpeg,arizona.fishnet.neu.left.jpeg,old,1
+Practice,,vaninterior.jpeg,neg-right,vaninterior.bomb.neg.right.jpg,bomb.jpeg,vaninterior.bomb.neg.right.jpeg,old,1
 End_of_prac,,,,,,,,
 Start_Encoding,,,,,,,,
 ET_instr,,,,,,,,
