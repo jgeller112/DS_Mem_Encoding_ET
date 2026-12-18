@@ -154,10 +154,26 @@ const VIDEOS = {
           button_html: (choice, i) =>
             `<button class="jspsych-btn icon-btn" aria-label="${choice}" title="${choice}">${i === 0 ? ICONS.replay : ICONS.next}</button>`,
           response_allowed_while_playing: CONFIG.skipVideos,
-          data: { phase: "video", video: key, video_label: label },
+          data: { phase: "video", video: key, video_label: label, video_file: VIDEOS[key] },
+          // "Watch again" rewinds THIS video on the same screen (no new trial, so it can never
+          // load a different file). Only the blue arrow ends the trial.
+          on_load: () => {
+            const v = document.querySelector("#jspsych-video-button-response-stimulus");
+            const btns = [...document.querySelectorAll(".icon-btn")];
+            window.__replays = 0;
+            btns[0].addEventListener("click", (e) => {
+              e.stopImmediatePropagation();
+              e.preventDefault();
+              window.__replays++;
+              if (!CONFIG.skipVideos) btns.forEach((x) => (x.disabled = true));
+              v.currentTime = 0;
+              v.play();
+            }, true);
+            v.addEventListener("ended", () => btns.forEach((x) => (x.disabled = false)));
+          },
+          on_finish: (d) => { d.n_replays = window.__replays; },
         },
       ],
-      loop_function: (d) => d.values()[0].response === 0, // "Watch again"
     };
   }
 
@@ -534,7 +550,7 @@ const VIDEOS = {
           timeline.push({
             type: jsPsychHtmlButtonResponse,
             stimulus: page(`<h2>Practice</h2>
-              <p>Let's practise. You will see a picture for 5 seconds. Just look at it.</p>
+              <p>Let's practice. You will see a picture for 5 seconds. Just look at it.</p>
               <p>Then you will be asked: <em>Would you be interested in learning more about this picture?</em>
               Click 👍 for yes or 👎 for no.</p>`),
             choices: ["Start practice"],
