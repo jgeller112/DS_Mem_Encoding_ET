@@ -24,6 +24,7 @@
  *   calvideo=0     use the 4 text pages instead of the narrated calibration video
  *   skipvideos=1   Continue button is active while videos play (piloting)
  *   duration=ms    picture duration (default 5000)
+ *   drift=0        record the gaze offset on the red dot but don't correct the picture's gaze (default: correct)
  *   fixation=ms    time the centre dot stays black before turning red (default 1000; 0 = no dot screen)
  *   maxerr=x       recalibrate if validation error > x × screen diagonal (default 0.15)
  *   timesync=0     skip the screen/camera timing check
@@ -68,6 +69,7 @@ const VIDEOS = {
     imageMs: num("duration", 5000),
     fixationMs: num("fixation", 1000),
     maxError: num("maxerr", 0.15),
+    driftCorrect: flag("drift", true), // use gaze on the red dot to correct the next picture's gaze (drift=0: record only)
     pipeId: q.get("expid") || DATAPIPE_EXPERIMENT_ID,
   };
   const USE_PIPE = !!CONFIG.pipeId && q.get("save") !== "local";
@@ -182,6 +184,28 @@ const VIDEOS = {
 
   // Central dot: black for CONFIG.fixationMs, then turns red; clicking the red dot shows the picture.
   // Clicks before it turns red are ignored (counted in early_clicks).
+  // ----- drift correction -----
+  // Participants look at the red dot when they click it. The median gaze in the DRIFT_WINDOW ms before
+  // the click, minus the dot's centre, is the tracker's current offset; it is subtracted from the next
+  // picture's gaze. Skipped (no correction) if there are too few samples, the gaze was not steady, or
+  // the offset is implausibly large (then they probably weren't looking at the dot).
+  const DRIFT = { windowMs: 500, minSamples: 4, maxSpread: 0.05, maxOffset: 0.15 }; // spread/offset: x viewport diagonal
+  const median = (a) => { const b = [...a].sort((x, y) => x - y); const m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+  function driftFromDot(samples, clickT, cx, cy) {
+    const diag = Math.hypot(window.innerWidth, window.innerHeight);
+    const w = (samples || []).filter((s) => s.t >= clickT - DRIFT.windowMs && s.t <= clickT && Number.isFinite(s.x) && Number.isFinite(s.y));
+    const out = { drift_n_samples: w.length, drift_offset_x: null, drift_offset_y: null, drift_offset_px: null, drift_spread_px: null, drift_ok: false, drift_reason: null };
+    if (w.length < DRIFT.minSamples) { out.drift_reason = "too few samples"; return out; }
+    const mx = median(w.map((s) => s.x)), my = median(w.map((s) => s.y));
+    const spread = median(w.map((s) => Math.hypot(s.x - mx, s.y - my)));
+    Object.assign(out, { drift_offset_x: Math.round(mx - cx), drift_offset_y: Math.round(my - cy), drift_offset_px: Math.round(Math.hypot(mx - cx, my - cy)), drift_spread_px: Math.round(spread) });
+    if (spread > DRIFT.maxSpread * diag) out.drift_reason = "gaze not steady";
+    else if (out.drift_offset_px > DRIFT.maxOffset * diag) out.drift_reason = "offset too large";
+    else out.drift_ok = true;
+    return out;
+  }
+  let lastDrift = null; // from the dot just before the current picture
+
   const fixation = (phase) => ({
     type: jsPsychHtmlKeyboardResponse,
     stimulus: `<div class="dot-instr">Please click on the red dot.</div>
@@ -189,7 +213,16 @@ const VIDEOS = {
     choices: "NO_KEYS",
     trial_duration: null,
     data: { phase: phase + "_fixation", black_ms: CONFIG.fixationMs },
+    // Gaze is recorded on the dot (encoding only; practice comes before calibration).
+    extensions: phase === "encoding" && !CONFIG.mouse ? [{ type: jsPsychExtensionSaccade, params: { targets: ["#fix-dot"] } }] : [],
+    on_start: () => { lastDrift = null; },
     on_load: () => {
+      if (phase === "encoding" && CONFIG.mouse) {
+        const t00 = performance.now();
+        const ms = (window.__dotMouse = []);
+        window.__dotMouseHandler = (e) => ms.push({ x: e.clientX, y: e.clientY, t: Math.round(performance.now() - t00) });
+        window.addEventListener("pointermove", window.__dotMouseHandler);
+      }
       const dot = document.getElementById("fix-dot");
       const t0 = performance.now();
       let redAt = null, early = 0;
@@ -209,6 +242,16 @@ const VIDEOS = {
           click_y: Math.round(e.clientY),
         });
       });
+    },
+    on_finish: (data) => {
+      if (phase !== "encoding") return;
+      let g;
+      if (CONFIG.mouse) { window.removeEventListener("pointermove", window.__dotMouseHandler); g = window.__dotMouse; }
+      else g = data.saccade_data;
+      data.dot_gaze = g || [];
+      const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+      Object.assign(data, driftFromDot(g, data.time_to_click_ms, cx, cy));
+      lastDrift = data;
     },
   });
 
@@ -273,7 +316,22 @@ const VIDEOS = {
         }
         data.image_rect = (data.saccade_targets && data.saccade_targets[`#${IMG_ID}`]) || window.__imgRect;
         const R = data.image_rect;
-        const g = data.gaze_data || [];
+        // Drift correction from the red dot just before this picture.
+        const raw = data.gaze_data || [];
+        const d = lastDrift;
+        data.drift_ok = d ? d.drift_ok : false;
+        data.drift_offset_x = d ? d.drift_offset_x : null;
+        data.drift_offset_y = d ? d.drift_offset_y : null;
+        data.drift_applied = !!(CONFIG.driftCorrect && d && d.drift_ok);
+        const g = data.drift_applied ? raw.map((s) => ({ ...s, x: s.x - d.drift_offset_x, y: s.y - d.drift_offset_y })) : raw;
+        if (data.drift_applied) {
+          data.gaze_data_raw = raw;
+          data.gaze_data = g;
+          // Uncorrected versions of the key measures, for comparison.
+          const rs = GazeMeasures.sideStats(raw, window.innerWidth, window.innerHeight, CONFIG.imageMs, data.object_side);
+          data.prop_left_raw = rs.prop_left;
+          data.prop_object_side_raw = rs.prop_object_side;
+        }
         data.n_gaze_samples = g.length;
         data.prop_on_image = R && g.length ? g.filter((s) => s.x >= R.left && s.x <= R.right && s.y >= R.top && s.y <= R.bottom).length / g.length : null;
         // Left/right screen-half ROIs: looking time per side, relative to the object's side, first look, etc.
@@ -724,6 +782,12 @@ const VIDEOS = {
       const lastPerRound = {};
       for (const v of vrows) lastPerRound[v.calibration_round] = v;
       data.percent_correct_half_by_round = Object.values(lastPerRound).map((v) => v.percent_correct_half);
+      // Drift correction summary.
+      const fx = jsPsych.data.get().filter({ phase: "encoding_fixation" }).values();
+      const ok = fx.filter((r) => r.drift_ok);
+      data.drift_n_ok = ok.length;
+      data.drift_n_trials = fx.length;
+      data.drift_median_offset_px = ok.length ? median(ok.map((r) => r.drift_offset_px)) : null;
       if (!USE_PIPE) save();
     },
   });

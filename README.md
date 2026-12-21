@@ -42,6 +42,7 @@ The webcam needs http://localhost or https.
 | `calvideo=0` | on | text calibration instructions instead of the narrated video |
 | `skipvideos=1` | off | Continue is active while videos play (piloting) |
 | `duration` | 5000 | picture duration (ms) |
+| `drift` | on | correct each picture's gaze using the gaze on the red dot (`drift=0` = record only) |
 | `fixation` | 1000 | how long the centre dot stays black before turning red (ms; 0 = skip the dot screen). The participant clicks the red dot to see the picture; `rt` (red → click), `early_clicks`, `click_x/y` are saved on the `*_fixation` rows |
 | `maxerr` | 0.15 | recalibrate if validation error > this × screen diagonal |
 | `timesync=0` | on | skip the timing check |
@@ -89,3 +90,18 @@ and the animation is in `scenes.html`. To change the wording or the voice:
 ## Before collecting data
 - Set `maxerr` from pilot data; 0.15 is a placeholder.
 - Run one real session and check that the file appears in Google Drive.
+
+### Drift correction (red dot)
+
+Before each picture the participant clicks the red dot, so they are looking at it. The gaze recorded in the
+500 ms before the click tells us how far off the tracker currently is. That offset is subtracted from the next
+picture's gaze before the left/right measures are computed.
+
+- On the `encoding_fixation` rows: `dot_gaze` (samples on the dot), `drift_offset_x` / `drift_offset_y` / `drift_offset_px`
+  (median gaze minus dot centre, px), `drift_spread_px` (how steady the gaze was), `drift_n_samples`, `drift_ok`, `drift_reason`.
+- No correction (`drift_ok: false`) if there were fewer than 4 samples, the gaze was not steady (spread > 5% of the screen
+  diagonal), or the offset was larger than 15% of the diagonal (probably not looking at the dot).
+- On the picture (`encoding`) rows: `drift_applied`, the offset used, `gaze_data` (corrected), `gaze_data_raw` (uncorrected),
+  and `prop_left_raw` / `prop_object_side_raw` for comparison. All other gaze measures use the corrected gaze.
+- End row: `drift_n_ok`, `drift_n_trials`, `drift_median_offset_px`.
+- `?drift=0` records the offsets but does not correct the gaze.
