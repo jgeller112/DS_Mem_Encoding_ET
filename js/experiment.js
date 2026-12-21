@@ -25,11 +25,11 @@
  *   skipvideos=1   Continue button is active while videos play (piloting)
  *   duration=ms    picture duration (default 5000)
  *   headcheck=0    no head/face warnings at the red dot (face-lost time and distance are still recorded)
- *   headrecal=N    extra calibration after N head warnings in one block (default 3; 0 = never)
+ *   recaldrift=F   after a head warning, recalibrate if the drift on the red dot is above F x screen diagonal (default 0.08; 0 = never)
  *   attempts=N     calibration attempts per round if validation fails (default 3)
  *   drift=0        record the gaze offset on the red dot but don't correct the picture's gaze (default: correct)
  *   fixation=ms    time the centre dot stays black before turning red (default 1000; 0 = no dot screen)
- *   maxerr=x       recalibrate if validation error > x × screen diagonal (default 0.15)
+ *   maxerr=x       recalibrate if the median validation error > x × screen width (default 0.10)
  *   timesync=0     skip the screen/camera timing check
  *   fullscreen=0   stay in a window
  *   save=local     download the data file instead of sending it to DataPipe
@@ -71,10 +71,10 @@ const VIDEOS = {
     fullscreen: flag("fullscreen", true),
     imageMs: num("duration", 5000),
     fixationMs: num("fixation", 1000),
-    maxError: num("maxerr", 0.15),
+    maxError: num("maxerr", 0.1), // calibration passes if the median validation error is within this share of the screen WIDTH
     maxAttempts: Math.max(1, num("attempts", 3)), // calibration attempts per round before moving on
     headCheck: flag("headcheck", true), // warn at the red dot if the face is lost / head moved; recalibrate after repeated warnings
-    headRecalAfter: num("headrecal", 3), // warnings within one block that trigger an extra calibration (0 = never)
+    recalDrift: num("recaldrift", 0.08), // after a head warning: drift on the dot above this (x viewport diagonal) -> recalibrate
     fakeFace: flag("fakeface", false), // testing only (with mouse=1): simulated camera frames, set window.__fakeFace
     driftCorrect: flag("drift", true), // use gaze on the red dot to correct the next picture's gaze (drift=0: record only)
     pipeId: q.get("expid") || DATAPIPE_EXPERIMENT_ID,
@@ -222,7 +222,10 @@ const VIDEOS = {
     if (!w.length) return { n: 0, faceProp: null, iod: null, ratio: null };
     const iods = w.map((f) => f.iod).filter(Number.isFinite);
     const iod = iods.length ? median(iods) : null;
-    return { n: w.length, faceProp: w.filter((f) => f.face).length / w.length, iod, ratio: iod && headBaseline ? iod / headBaseline : null };
+    const pct = (a, q) => { const b = [...a].sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.max(0, Math.round(q * (b.length - 1))))]; };
+    const rLo = iods.length && headBaseline ? pct(iods, 0.05) / headBaseline : null; // 5th/95th percentile: ignores single-frame glitches
+    const rHi = iods.length && headBaseline ? pct(iods, 0.95) / headBaseline : null;
+    return { n: w.length, faceProp: w.filter((f) => f.face).length / w.length, iod, ratio: iod && headBaseline ? iod / headBaseline : null, rLo, rHi };
   }
   function headProblem(st) {
     if (!st.n) return null; // no frames: can't tell
@@ -231,7 +234,6 @@ const VIDEOS = {
     if (st.ratio != null && st.ratio < HEAD.minRatio) return "too far";
     return null;
   }
-  const headWarnings = {}; // per block
   let needHeadRecal = false, extraRecalCount = 0;
 
   // ----- drift correction -----
@@ -303,17 +305,16 @@ const VIDEOS = {
       if (!problem) return startDot();
       head.head_warning = true;
       head.head_problem = problem;
-      headWarnings[block] = (headWarnings[block] || 0) + 1;
-      if (CONFIG.headRecalAfter > 0 && headWarnings[block] >= CONFIG.headRecalAfter) needHeadRecal = true;
       dot.style.display = "none";
       instr.style.display = "none";
       const box = document.createElement("div");
       box.className = "head-warning";
-      const msg = (p) => p === "too close" ? "You are <strong>too close</strong> to the screen. Please sit back to where you were during the animals."
-        : p === "too far" ? "You are <strong>too far</strong> from the screen. Please move closer, to where you were during the animals."
-        : "We <strong>can't see your face</strong>. Please move back into the camera's view, facing the screen.";
-      box.innerHTML = `<h2>Please check your position</h2><p class="hw-msg">${msg(problem)}</p>
-        <p class="note">This will continue by itself when you are back in position.</p>`;
+      // Gentle, simple wording (written for participants with Down syndrome).
+      const msg = (p) => p === "too close" ? "You are a little close. 🙂<br>Please sit back a bit, like before."
+        : p === "too far" ? "You are a little far away. 🙂<br>Please come a bit closer, like before."
+        : "Where did you go? 🙂<br>Please look at the screen so the camera can see you.";
+      box.innerHTML = `<div class="friends">🐰</div><h2>Let's get comfy again</h2><p class="hw-msg">${msg(problem)}</p>
+        <p class="hw-note">You are doing great! We will keep going in a moment.</p>`;
       jsPsych.getDisplayElement().appendChild(box);
       const ext = CONFIG.mouse ? null : jsPsych.extensions.saccade;
       if (ext) { ext.showVideo(); document.body.classList.add("show-camera-big"); }
@@ -341,6 +342,15 @@ const VIDEOS = {
       const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
       Object.assign(data, driftFromDot(g, data.click_t_trial, cx, cy));
       lastDrift = data;
+      // After a head warning, this dot (once they are back in position) decides whether to recalibrate:
+      // if the drift can't be measured or is too large, the old calibration no longer fits their new position.
+      if (data.head_warning && CONFIG.recalDrift > 0) {
+        const diag = Math.hypot(window.innerWidth, window.innerHeight);
+        data.recal_reason = !data.drift_ok ? "drift not measurable (" + data.drift_reason + ")"
+          : data.drift_offset_px > CONFIG.recalDrift * diag ? "drift too large" : null;
+        data.recal_needed = !!data.recal_reason;
+        if (data.recal_needed) needHeadRecal = true;
+      }
     },
   });
 
@@ -402,6 +412,12 @@ const VIDEOS = {
           const hs = headStats(window.__picStart);
           data.face_found_prop = hs.faceProp;       // share of camera frames with a face during the picture
           data.head_distance_ratio = hs.ratio;      // eye distance / calibration baseline (>1 closer, <1 farther)
+          data.head_distance_ratio_min = hs.rLo;    // 5th percentile during the picture
+          data.head_distance_ratio_max = hs.rHi;    // 95th percentile during the picture
+          data.head_moved =
+            (hs.faceProp != null && hs.faceProp < HEAD.minFaceProp) ||
+            (hs.rLo != null && hs.rLo < HEAD.minRatio) ||
+            (hs.rHi != null && hs.rHi > HEAD.maxRatio);
         }
         if (CONFIG.mouse) {
           window.removeEventListener("pointermove", window.__mouseHandler);
@@ -485,7 +501,7 @@ const VIDEOS = {
   // After the last attempt the study goes on regardless (the data show the attempts and their errors).
   const failedValidation = (round) => {
     const v = jsPsych.data.get().filter({ phase: "validation", calibration_round: round }).last(1).values()[0];
-    return !v || v.median_error_viewport == null || v.median_error_viewport > CONFIG.maxError;
+    return !v || v.median_error_width == null || v.median_error_width > CONFIG.maxError;
   };
   function calibrationAttempts(round) {
     const steps = [
@@ -500,8 +516,8 @@ const VIDEOS = {
             type: jsPsychHtmlButtonResponse,
             stimulus: page(`
               <div class="friends">🐶🐱</div>
-              <h2>Let's try that again (try ${attempt} of ${CONFIG.maxAttempts})</h2>
-              <p>The computer could not follow your eyes well enough yet. This often helps:</p>
+              <h2>Let's do the animals again!</h2>
+              <p>You are doing great. The computer just needs one more look. These things help:</p>
               <ul class="checklist">
                 <li>💡 Light on your face (no bright window behind you)</li>
                 <li>📏 About an arm's length from the screen, face in the middle</li>
@@ -544,15 +560,16 @@ const VIDEOS = {
     return { timeline: steps };
   }
 
-  // Inserted after every picture; runs only when needHeadRecal was set by repeated head warnings.
+  // Inserted after every red dot; runs only when the dot after a head warning showed too much drift.
+  // Ends with a new red dot, so the picture's drift correction comes from the new calibration.
   function headRecal() {
     return {
       timeline: [
         {
           type: jsPsychHtmlButtonResponse,
           stimulus: page(`<div class="friends">🐰🐸🦉</div>
-            <h2>Let's redo the animals</h2>
-            <p>You moved a few times, so the computer needs to learn where you are looking again.</p>
+            <h2>The animals are back!</h2>
+            <p>You are doing great. Let's look at the animals one more time.</p>
             <ol class="big-steps">
               <li>Sit comfortably, centered, about an arm's length from the screen, and <strong>stay in that position</strong>.</li>
               <li>Look at the <span class="red-dot"></span> <strong>red dot</strong> on each animal${untilGone}.</li>
@@ -561,11 +578,11 @@ const VIDEOS = {
           data: { phase: "head_recalibration_intro" },
         },
         ...calibrationAttempts("extra"),
+        fixation("encoding"),
       ],
       conditional_function: () => {
         if (!needHeadRecal) return false;
         needHeadRecal = false;
-        headWarnings[block] = 0;
         extraRecalCount++;
         return true;
       },
@@ -838,10 +855,12 @@ const VIDEOS = {
         break;
 
       case "Encoding":
-        if (CONFIG.fixationMs > 0) timeline.push(fixation("encoding"));
+        if (CONFIG.fixationMs > 0) {
+          timeline.push(fixation("encoding"));
+          timeline.push(headRecal());
+        }
         timeline.push(pictureTrial(r, "encoding"));
         timeline.push(interestTrial(r, "encoding"));
-        timeline.push(headRecal());
         break;
 
       case "Break":
@@ -902,7 +921,7 @@ const VIDEOS = {
         })(),
         ...vals.map((v) => [
           `Validation (round ${v.calibration_round}, try ${v.attempt})`,
-          `${pct(v.median_error_viewport)} · ${v.percent_correct_half ?? "n/a"}% on correct half`,
+          `${v.median_error_width == null ? "n/a" : (100 * v.median_error_width).toFixed(1) + "% of screen width"} · ${v.percent_correct_half ?? "n/a"}% on correct half`,
         ]),
       ];
       const msg = USE_PIPE
@@ -934,6 +953,7 @@ const VIDEOS = {
       data.drift_n_trials = fx.length;
       data.head_warnings = fx.filter((r) => r.head_warning).length;
       data.head_recalibrations = extraRecalCount;
+      data.n_head_moved_trials = jsPsych.data.get().filter({ phase: "encoding" }).values().filter((r) => r.head_moved).length;
       data.drift_median_offset_px = ok.length ? median(ok.map((r) => r.drift_offset_px)) : null;
       if (!USE_PIPE) save();
     },

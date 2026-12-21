@@ -212,4 +212,5 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 .head-warning { position: fixed; top: 6vh; left: 0; right: 0; text-align: center; padding: 0 20px; }
 .head-warning .hw-msg { font-size: 28px; max-width: 800px; margin: 0 auto; }
 body.show-camera-big #saccade-video-container { left: 50% !important; bottom: auto !important; top: 42vh; width: 360px !important; transform: translateX(-50%); }
-.head-warning .note { max-width: 800px; margin: 16px auto; }
+.head-warning .hw-note { max-width: 800px; margin: 16px auto; color: #3a5a8c; font-size: 24px; }
+.head-warning .friends { margin-bottom: 4px; }

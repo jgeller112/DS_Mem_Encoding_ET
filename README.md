@@ -44,10 +44,10 @@ The webcam needs http://localhost or https.
 | `duration` | 5000 | picture duration (ms) |
 | `attempts` | 3 | calibration attempts per round: if validation fails, calibrate again, up to this many times, then continue |
 | `headcheck` | on | warn at the red dot if the face is lost or the head moved closer/farther (`headcheck=0` = record only) |
-| `headrecal` | 3 | head warnings in one block that trigger an extra calibration (0 = never) |
+| `recaldrift` | 0.08 | after a head warning: recalibrate if the drift on the red dot is above this share of the screen diagonal (0 = never) |
 | `drift` | on | correct each picture's gaze using the gaze on the red dot (`drift=0` = record only) |
 | `fixation` | 1000 | how long the centre dot stays black before turning red (ms; 0 = skip the dot screen). The participant clicks the red dot to see the picture; `rt` (red → click), `early_clicks`, `click_x/y` are saved on the `*_fixation` rows |
-| `maxerr` | 0.15 | recalibrate if validation error > this × screen diagonal |
+| `maxerr` | 0.10 | recalibrate if the median validation error > this × screen width (`median_error_width`) |
 | `timesync=0` | on | skip the timing check |
 | `fullscreen=0` | on | don't go fullscreen |
 | `save=local` | off | download the file instead of sending it to DataPipe |
@@ -69,7 +69,7 @@ Quick pilot without a webcam: `?pid=TEST&mouse=1&skipvideos=1&save=local`
   `percent_correct_half_by_round` (last attempt of each round),
   plus `mean_prop_object_side`, `mean_prop_object_side_neg`, `mean_prop_object_side_neu`, `mean_prop_left`, `n_valid_trials`.
 - `encoding_interest` / `practice_interest`: `interest` (yes/no), `rt`, plus the same item columns.
-- `calibration` / `validation` (`calibration_round`, `attempt`): `median_error_px`, `median_error_viewport`,
+- `calibration` / `validation` (`calibration_round`, `attempt`): `median_error_px`, `median_error_width` (pass rule), `median_error_viewport`,
   `percent_in_roi` (% of samples within 150 px of each animal), `percent_correct_half` (for animals left or right of centre:
   % of samples on the same screen half; centre animals excluded; off-screen counts as wrong) and `percent_correct_half_by_point`, `raw_gaze`, `samples_per_sec`.
 - `video`: which video, how many times it was watched (one row per viewing).
@@ -91,7 +91,7 @@ and the animation is in `scenes.html`. To change the wording or the voice:
 - `Images/`, `videos/`: stimuli
 
 ## Before collecting data
-- Set `maxerr` from pilot data; 0.15 is a placeholder.
+- `maxerr` is 10% of screen width; check it against pilot data.
 - Run one real session and check that the file appears in Google Drive.
 
 ### Drift correction (red dot)
@@ -118,10 +118,15 @@ camera image (bigger = closer). During each calibration the experiment stores th
   eye distance changed by more than 20% from the baseline (too close / too far), the dot is replaced by a
   "Please check your position" message with a large camera view. It continues by itself once the face has been in
   position for 1 s. Pictures are never interrupted.
-- **3 warnings in one block** trigger an extra calibration (calibrate + validate) right after that trial
-  (`calibration_round: "extra"`), which also sets a new baseline.
-- Data: dot rows `head_warning`, `head_problem` ("face not found" / "too close" / "too far"), `head_warning_ms`;
+- **After a warning, the red dot decides about recalibration.** Once they are back in position and click the dot, the
+  drift on that dot is checked. If it can't be measured or is larger than 8% of the screen diagonal (`recaldrift`), an extra
+  calibration runs before the picture (`calibration_round: "extra"`, up to 3 attempts), followed by a new red dot.
+  It also sets a new baseline distance.
+- **During the picture** nothing is interrupted, but `head_moved` is set to true if the face was found on fewer than 60% of
+  frames, or the eye distance went more than 20% from the baseline (5th/95th percentile, `head_distance_ratio_min/max`).
+- Data: dot rows `head_warning`, `head_problem` ("face not found" / "too close" / "too far"), `head_warning_ms`,
+  `recal_needed`, `recal_reason`;
   picture rows `face_found_prop` (share of frames with a face during the picture) and `head_distance_ratio`
-  (eye distance / baseline); calibration rows `head_baseline_iod`; end row `head_warnings`, `head_recalibrations`.
-- URL: `headcheck=0` turns the warnings off (still recorded); `headrecal=N` changes the 3 (0 = never recalibrate).
+  (eye distance / baseline); calibration rows `head_baseline_iod`; end row `head_warnings`, `head_recalibrations`, `n_head_moved_trials`.
+- URL: `headcheck=0` turns the warnings off (still recorded); `recaldrift=F` changes the 8% (0 = never recalibrate).
 

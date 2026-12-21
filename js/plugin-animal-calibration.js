@@ -85,6 +85,7 @@ var jsPsychAnimalCalibration = (function (jspsych) {
       percent_correct_half_by_point: { type: P.FLOAT, array: true },
       median_error_px: { type: P.FLOAT },
       median_error_viewport: { type: P.FLOAT },
+      median_error_width: { type: P.FLOAT },
       samples_per_sec: { type: P.FLOAT },
       error: { type: P.STRING },
       manual_advance: { type: P.BOOL },
@@ -341,6 +342,9 @@ var jsPsychAnimalCalibration = (function (jspsych) {
             ),
             median_error_px: median(errs),
             median_error_viewport: errs.length ? median(errs) / diag : null,
+            median_error_width: errs.length ? median(errs) / window.innerWidth : null, // share of screen width (pass rule)
+            viewport_width: window.innerWidth,
+            viewport_height: window.innerHeight,
             samples_per_sec: mi ? 1000 / mi : null,
           });
         }
