@@ -47,7 +47,7 @@ The webcam needs http://localhost or https.
 | `recaldrift` | 0.08 | after a head warning: recalibrate if the drift on the red dot is above this share of the screen diagonal (0 = never) |
 | `drift` | on | correct each picture's gaze using the gaze on the red dot (`drift=0` = record only) |
 | `fixation` | 1000 | how long the centre dot stays black before turning red (ms; 0 = skip the dot screen). The participant clicks the red dot to see the picture; `rt` (red → click), `early_clicks`, `click_x/y` are saved on the `*_fixation` rows |
-| `maxerr` | 0.10 | recalibrate if the median validation error > this × screen width (`median_error_width`) |
+| `maxerr` | 0.15 | recalibrate if the median validation error > this × screen width (`median_error_width`) |
 | `timesync=0` | on | skip the timing check |
 | `fullscreen=0` | on | don't go fullscreen |
 | `save=local` | off | download the file instead of sending it to DataPipe |
@@ -91,7 +91,7 @@ and the animation is in `scenes.html`. To change the wording or the voice:
 - `Images/`, `videos/`: stimuli
 
 ## Before collecting data
-- `maxerr` is 10% of screen width; check it against pilot data.
+- `maxerr` is 15% of screen width; check it against pilot data.
 - Run one real session and check that the file appears in Google Drive.
 
 ### Drift correction (red dot)

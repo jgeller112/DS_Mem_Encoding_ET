@@ -29,7 +29,7 @@
  *   attempts=N     calibration attempts per round if validation fails (default 3)
  *   drift=0        record the gaze offset on the red dot but don't correct the picture's gaze (default: correct)
  *   fixation=ms    time the centre dot stays black before turning red (default 1000; 0 = no dot screen)
- *   maxerr=x       recalibrate if the median validation error > x × screen width (default 0.10)
+ *   maxerr=x       recalibrate if the median validation error > x × screen width (default 0.15)
  *   timesync=0     skip the screen/camera timing check
  *   fullscreen=0   stay in a window
  *   save=local     download the data file instead of sending it to DataPipe
@@ -71,7 +71,7 @@ const VIDEOS = {
     fullscreen: flag("fullscreen", true),
     imageMs: num("duration", 5000),
     fixationMs: num("fixation", 1000),
-    maxError: num("maxerr", 0.1), // calibration passes if the median validation error is within this share of the screen WIDTH
+    maxError: num("maxerr", 0.15), // calibration passes if the median validation error is within this share of the screen WIDTH
     maxAttempts: Math.max(1, num("attempts", 3)), // calibration attempts per round before moving on
     headCheck: flag("headcheck", true), // warn at the red dot if the face is lost / head moved; recalibrate after repeated warnings
     recalDrift: num("recaldrift", 0.08), // after a head warning: drift on the dot above this (x viewport diagonal) -> recalibrate
