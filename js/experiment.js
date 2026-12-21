@@ -24,6 +24,8 @@
  *   calvideo=0     use the 4 text pages instead of the narrated calibration video
  *   skipvideos=1   Continue button is active while videos play (piloting)
  *   duration=ms    picture duration (default 5000)
+ *   headcheck=0    no head/face warnings at the red dot (face-lost time and distance are still recorded)
+ *   headrecal=N    extra calibration after N head warnings in one block (default 3; 0 = never)
  *   drift=0        record the gaze offset on the red dot but don't correct the picture's gaze (default: correct)
  *   fixation=ms    time the centre dot stays black before turning red (default 1000; 0 = no dot screen)
  *   maxerr=x       recalibrate if validation error > x × screen diagonal (default 0.15)
@@ -69,6 +71,9 @@ const VIDEOS = {
     imageMs: num("duration", 5000),
     fixationMs: num("fixation", 1000),
     maxError: num("maxerr", 0.15),
+    headCheck: flag("headcheck", true), // warn at the red dot if the face is lost / head moved; recalibrate after repeated warnings
+    headRecalAfter: num("headrecal", 3), // warnings within one block that trigger an extra calibration (0 = never)
+    fakeFace: flag("fakeface", false), // testing only (with mouse=1): simulated camera frames, set window.__fakeFace
     driftCorrect: flag("drift", true), // use gaze on the red dot to correct the next picture's gaze (drift=0: record only)
     pipeId: q.get("expid") || DATAPIPE_EXPERIMENT_ID,
   };
@@ -184,13 +189,55 @@ const VIDEOS = {
 
   // Central dot: black for CONFIG.fixationMs, then turns red; clicking the red dot shows the picture.
   // Clicks before it turns red are ignored (counted in early_clicks).
+  const median = (a) => { const b = [...a].sort((x, y) => x - y); const m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+
+  // ----- head monitor -----
+  // SaccadeJS reports every camera frame: whether a face was found and the distance between the eyes
+  // in the camera image (bigger = closer). We keep the last 30 s of frames. The baseline distance is
+  // taken during each calibration; a change of more than 20% means the participant moved closer/farther.
+  const HEAD = { checkMs: 1000, minFaceProp: 0.6, minRatio: 0.8, maxRatio: 1.25, goodForMs: 1000 };
+  const headFrames = [];
+  let headBaseline = null, headStarted = false;
+  const headEnabled = () => !CONFIG.mouse || CONFIG.fakeFace;
+  function startHeadMonitor() {
+    if (headStarted || !headEnabled()) return;
+    headStarted = true;
+    const push = (face, iod) => {
+      const t = performance.now();
+      headFrames.push({ t, face, iod });
+      while (headFrames.length && headFrames[0].t < t - 30000) headFrames.shift();
+    };
+    if (CONFIG.mouse) {
+      window.__fakeFace = window.__fakeFace || { face: true, iod: 60 };
+      setInterval(() => push(window.__fakeFace.face, window.__fakeFace.face ? window.__fakeFace.iod : null), 40);
+    } else {
+      jsPsych.extensions.saccade.getTracker().onFrame((f) =>
+        push(!!f.faceFound, f.faceFound && f.quality ? f.quality.interocularDistance : null));
+    }
+  }
+  function headStats(t0, t1 = performance.now()) {
+    const w = headFrames.filter((f) => f.t >= t0 && f.t <= t1);
+    if (!w.length) return { n: 0, faceProp: null, iod: null, ratio: null };
+    const iods = w.map((f) => f.iod).filter(Number.isFinite);
+    const iod = iods.length ? median(iods) : null;
+    return { n: w.length, faceProp: w.filter((f) => f.face).length / w.length, iod, ratio: iod && headBaseline ? iod / headBaseline : null };
+  }
+  function headProblem(st) {
+    if (!st.n) return null; // no frames: can't tell
+    if (st.faceProp < HEAD.minFaceProp) return "face not found";
+    if (st.ratio != null && st.ratio > HEAD.maxRatio) return "too close";
+    if (st.ratio != null && st.ratio < HEAD.minRatio) return "too far";
+    return null;
+  }
+  const headWarnings = {}; // per block
+  let needHeadRecal = false, extraRecalCount = 0;
+
   // ----- drift correction -----
   // Participants look at the red dot when they click it. The median gaze in the DRIFT_WINDOW ms before
   // the click, minus the dot's centre, is the tracker's current offset; it is subtracted from the next
   // picture's gaze. Skipped (no correction) if there are too few samples, the gaze was not steady, or
   // the offset is implausibly large (then they probably weren't looking at the dot).
   const DRIFT = { windowMs: 500, minSamples: 4, maxSpread: 0.05, maxOffset: 0.15 }; // spread/offset: x viewport diagonal
-  const median = (a) => { const b = [...a].sort((x, y) => x - y); const m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
   function driftFromDot(samples, clickT, cx, cy) {
     const diag = Math.hypot(window.innerWidth, window.innerHeight);
     const w = (samples || []).filter((s) => s.t >= clickT - DRIFT.windowMs && s.t <= clickT && Number.isFinite(s.x) && Number.isFinite(s.y));
@@ -224,12 +271,17 @@ const VIDEOS = {
         window.addEventListener("pointermove", window.__dotMouseHandler);
       }
       const dot = document.getElementById("fix-dot");
-      const t0 = performance.now();
-      let redAt = null, early = 0;
-      const timer = setTimeout(() => {
-        dot.classList.add("red");
-        redAt = performance.now();
-      }, CONFIG.fixationMs);
+      const instr = document.querySelector(".dot-instr");
+      const tLoad = performance.now();
+      let t0 = null, redAt = null, early = 0, timer = null;
+      const head = { head_warning: false, head_problem: null, head_warning_ms: 0 };
+      const startDot = () => {
+        t0 = performance.now();
+        timer = setTimeout(() => {
+          dot.classList.add("red");
+          redAt = performance.now();
+        }, CONFIG.fixationMs);
+      };
       dot.addEventListener("pointerdown", (e) => {
         if (redAt === null) { early++; return; }
         clearTimeout(timer);
@@ -237,11 +289,46 @@ const VIDEOS = {
         jsPsych.finishTrial({
           rt: Math.round(now - redAt),               // from turning red to click
           time_to_click_ms: Math.round(now - t0),     // from dot onset to click
+          click_t_trial: Math.round(now - tLoad),     // from trial start to click (for drift correction)
           early_clicks: early,
           click_x: Math.round(e.clientX),
           click_y: Math.round(e.clientY),
+          ...head,
         });
       });
+      // Head check: was the face visible, at the calibration distance, in the last second?
+      const problem = phase === "encoding" && CONFIG.headCheck && headEnabled() ? headProblem(headStats(tLoad - HEAD.checkMs, tLoad)) : null;
+      if (!problem) return startDot();
+      head.head_warning = true;
+      head.head_problem = problem;
+      headWarnings[block] = (headWarnings[block] || 0) + 1;
+      if (CONFIG.headRecalAfter > 0 && headWarnings[block] >= CONFIG.headRecalAfter) needHeadRecal = true;
+      dot.style.display = "none";
+      instr.style.display = "none";
+      const box = document.createElement("div");
+      box.className = "head-warning";
+      const msg = (p) => p === "too close" ? "You are <strong>too close</strong> to the screen. Please sit back to where you were during the animals."
+        : p === "too far" ? "You are <strong>too far</strong> from the screen. Please move closer, to where you were during the animals."
+        : "We <strong>can't see your face</strong>. Please move back into the camera's view, facing the screen.";
+      box.innerHTML = `<h2>Please check your position</h2><p class="hw-msg">${msg(problem)}</p>
+        <p class="note">This will continue by itself when you are back in position.</p>`;
+      jsPsych.getDisplayElement().appendChild(box);
+      const ext = CONFIG.mouse ? null : jsPsych.extensions.saccade;
+      if (ext) { ext.showVideo(); document.body.classList.add("show-camera-big"); }
+      const tw = performance.now();
+      const poll = setInterval(() => {
+        const now = performance.now();
+        const p = headProblem(headStats(now - HEAD.goodForMs, now));
+        if (p) { box.querySelector(".hw-msg").innerHTML = msg(p); return; }
+        if (now - tw < HEAD.goodForMs) return;
+        clearInterval(poll);
+        head.head_warning_ms = Math.round(now - tw);
+        if (ext) { ext.hideVideo(); document.body.classList.remove("show-camera-big"); }
+        box.remove();
+        dot.style.display = "";
+        instr.style.display = "";
+        startDot();
+      }, 200);
     },
     on_finish: (data) => {
       if (phase !== "encoding") return;
@@ -250,7 +337,7 @@ const VIDEOS = {
       else g = data.saccade_data;
       data.dot_gaze = g || [];
       const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
-      Object.assign(data, driftFromDot(g, data.time_to_click_ms, cx, cy));
+      Object.assign(data, driftFromDot(g, data.click_t_trial, cx, cy));
       lastDrift = data;
     },
   });
@@ -284,6 +371,7 @@ const VIDEOS = {
       // SaccadeJS records gaze for the whole 5 s and the picture's position on screen (saccade_targets).
       extensions: record ? [{ type: jsPsychExtensionSaccade, params: { targets: [`#${IMG_ID}`] } }] : [],
       data: { phase, ...itemData(r) },
+      on_start: () => { window.__picStart = performance.now(); },
       on_load: () => {
         if (!CONFIG.mouse) document.body.classList.add("hide-cursor");
         const el = document.getElementById(IMG_ID);
@@ -308,6 +396,11 @@ const VIDEOS = {
         }
         data.block = block;
         data.encoding_trial = ++encodingCount;
+        if (headEnabled()) {
+          const hs = headStats(window.__picStart);
+          data.face_found_prop = hs.faceProp;       // share of camera frames with a face during the picture
+          data.head_distance_ratio = hs.ratio;      // eye distance / calibration baseline (>1 closer, <1 farther)
+        }
         if (CONFIG.mouse) {
           window.removeEventListener("pointermove", window.__mouseHandler);
           data.gaze_data = window.__mouseSamples;
@@ -365,11 +458,21 @@ const VIDEOS = {
   }
 
   // ----- eye tracking: setup, calibration, validation -----
-  const animalBase = { type: jsPsychAnimalCalibration, gaze_source: GAZE, show_gaze: CONFIG.debug, manual_advance: CONFIG.manual };
+  const animalBase = {
+    type: jsPsychAnimalCalibration, gaze_source: GAZE, show_gaze: CONFIG.debug, manual_advance: CONFIG.manual,
+    on_start: (trial) => { startHeadMonitor(); window.__calStart = performance.now(); },
+    on_finish: (data) => {
+      if (data.phase !== "calibration" || !headEnabled()) return;
+      const hs = headStats(window.__calStart);
+      if (hs.iod) headBaseline = hs.iod; // the distance the participant should keep until the next calibration
+      data.head_baseline_iod = hs.iod;
+      data.face_found_prop = hs.faceProp;
+    },
+  };
   // Wording that depends on who paces the calibration.
   const untilGone = CONFIG.manual
     ? ", press the <strong>SPACE bar</strong>, and keep looking until the animal disappears"
-    : "until it disappears";
+    : " until it disappears";
   const researcherNote = CONFIG.manual
     ? `<p class="note"><strong>Each animal waits for you.</strong> When you are looking right at its red dot, press the
        <strong>SPACE bar</strong>. Keep looking until the animal disappears. (If a researcher is with you on Zoom, they may press it for you.)</p>`
@@ -389,7 +492,7 @@ const VIDEOS = {
           <p>The animals are back. Same as before:</p>
           <ol class="big-steps">
             <li>Sit the same way as before: centered, about an arm's length from the screen.</li>
-            <li>Look at the <span class="red-dot"></span> <strong>red dot</strong> on each animal ${untilGone}.</li>
+            <li>Look at the <span class="red-dot"></span> <strong>red dot</strong> on each animal${untilGone}.</li>
             <li>Move <strong>only your eyes</strong>. Keep your head still.</li>
           </ol>${researcherNote}`, "center"),
         choices: ["Start"],
@@ -410,7 +513,7 @@ const VIDEOS = {
               <ul class="checklist">
                 <li>💡 Light on your face (no bright window behind you)</li>
                 <li>📏 About an arm's length from the screen, face in the middle</li>
-                <li>👀 Keep your eyes on the red dot ${untilGone}</li>
+                <li>👀 Keep your eyes on the red dot${untilGone}</li>
                 <li>🧍 Keep your head still. Move only your eyes.</li>
               </ul>`, "center"),
             choices: ["Try again"],
@@ -426,6 +529,35 @@ const VIDEOS = {
       });
     }
     return { timeline: steps };
+  }
+
+  // Inserted after every picture; runs only when needHeadRecal was set by repeated head warnings.
+  function headRecal() {
+    return {
+      timeline: [
+        {
+          type: jsPsychHtmlButtonResponse,
+          stimulus: page(`<div class="friends">🐰🐸🦉</div>
+            <h2>Let's redo the animals</h2>
+            <p>You moved a few times, so the computer needs to learn where you are looking again.</p>
+            <ol class="big-steps">
+              <li>Sit comfortably, centered, about an arm's length from the screen, and <strong>stay in that position</strong>.</li>
+              <li>Look at the <span class="red-dot"></span> <strong>red dot</strong> on each animal${untilGone}.</li>
+            </ol>`, "center"),
+          choices: ["Start"],
+          data: { phase: "head_recalibration_intro" },
+        },
+        { ...animalBase, mode: "calibrate", data: { phase: "calibration", calibration_round: "extra", attempt: 1 } },
+        { ...animalBase, mode: "validate", data: { phase: "validation", calibration_round: "extra", attempt: 1 } },
+      ],
+      conditional_function: () => {
+        if (!needHeadRecal) return false;
+        needHeadRecal = false;
+        headWarnings[block] = 0;
+        extraRecalCount++;
+        return true;
+      },
+    };
   }
 
   function etSetup() {
@@ -502,14 +634,14 @@ const VIDEOS = {
         </div>
         <p>Animals will pop up <strong>one at a time</strong> in different places on the screen.</p>
         <p><strong>Look right at the <span class="red-dot"></span> red dot</strong> in the middle of each animal and
-        <strong>keep looking at it ${untilGone}</strong>. Then look for the next one.</p>${researcherNote}`, "center"),
+        <strong>keep looking at it${untilGone}</strong>. Then look for the next one.</p>${researcherNote}`, "center"),
       page(`
         <p class="kicker">Calibration · step 4 of 4</p>
         <h1>A few simple rules</h1>
         <div class="dodont">
           <div><h3>✅ Do</h3><ul>
             <li>Move <strong>only your eyes</strong></li>
-            <li>Keep looking at the red dot ${untilGone}</li>
+            <li>Keep looking at the red dot${untilGone}</li>
             <li>Keep your head still</li>
           </ul></div>
           <div><h3>❌ Don't</h3><ul>
@@ -697,6 +829,7 @@ const VIDEOS = {
         if (CONFIG.fixationMs > 0) timeline.push(fixation("encoding"));
         timeline.push(pictureTrial(r, "encoding"));
         timeline.push(interestTrial(r, "encoding"));
+        timeline.push(headRecal());
         break;
 
       case "Break":
@@ -787,6 +920,8 @@ const VIDEOS = {
       const ok = fx.filter((r) => r.drift_ok);
       data.drift_n_ok = ok.length;
       data.drift_n_trials = fx.length;
+      data.head_warnings = fx.filter((r) => r.head_warning).length;
+      data.head_recalibrations = extraRecalCount;
       data.drift_median_offset_px = ok.length ? median(ok.map((r) => r.drift_offset_px)) : null;
       if (!USE_PIPE) save();
     },

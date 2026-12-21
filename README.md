@@ -42,6 +42,8 @@ The webcam needs http://localhost or https.
 | `calvideo=0` | on | text calibration instructions instead of the narrated video |
 | `skipvideos=1` | off | Continue is active while videos play (piloting) |
 | `duration` | 5000 | picture duration (ms) |
+| `headcheck` | on | warn at the red dot if the face is lost or the head moved closer/farther (`headcheck=0` = record only) |
+| `headrecal` | 3 | head warnings in one block that trigger an extra calibration (0 = never) |
 | `drift` | on | correct each picture's gaze using the gaze on the red dot (`drift=0` = record only) |
 | `fixation` | 1000 | how long the centre dot stays black before turning red (ms; 0 = skip the dot screen). The participant clicks the red dot to see the picture; `rt` (red → click), `early_clicks`, `click_x/y` are saved on the `*_fixation` rows |
 | `maxerr` | 0.15 | recalibrate if validation error > this × screen diagonal |
@@ -105,3 +107,20 @@ picture's gaze before the left/right measures are computed.
   and `prop_left_raw` / `prop_object_side_raw` for comparison. All other gaze measures use the corrected gaze.
 - End row: `drift_n_ok`, `drift_n_trials`, `drift_median_offset_px`.
 - `?drift=0` records the offsets but does not correct the gaze.
+
+### Head position check
+
+SaccadeJS reports, for every camera frame, whether it found a face and the distance between the eyes in the
+camera image (bigger = closer). During each calibration the experiment stores that distance as the baseline.
+
+- **At the red dot before each picture:** if in the last second the face was found on fewer than 60% of frames, or the
+  eye distance changed by more than 20% from the baseline (too close / too far), the dot is replaced by a
+  "Please check your position" message with a large camera view. It continues by itself once the face has been in
+  position for 1 s. Pictures are never interrupted.
+- **3 warnings in one block** trigger an extra calibration (calibrate + validate) right after that trial
+  (`calibration_round: "extra"`), which also sets a new baseline.
+- Data: dot rows `head_warning`, `head_problem` ("face not found" / "too close" / "too far"), `head_warning_ms`;
+  picture rows `face_found_prop` (share of frames with a face during the picture) and `head_distance_ratio`
+  (eye distance / baseline); calibration rows `head_baseline_iod`; end row `head_warnings`, `head_recalibrations`.
+- URL: `headcheck=0` turns the warnings off (still recorded); `headrecal=N` changes the 3 (0 = never recalibrate).
+

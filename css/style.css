@@ -207,3 +207,9 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 .icon-btn svg { width: 100%; height: 100%; display: block; }
 .icon-btn:not(:disabled):hover { transform: scale(1.06); border-color: #2a6df4; background: #fff; }
 .icon-btn:disabled { opacity: 0.3; filter: grayscale(1); }
+
+/* head-position warning at the red dot */
+.head-warning { position: fixed; top: 6vh; left: 0; right: 0; text-align: center; padding: 0 20px; }
+.head-warning .hw-msg { font-size: 28px; max-width: 800px; margin: 0 auto; }
+body.show-camera-big #saccade-video-container { left: 50% !important; bottom: auto !important; top: 42vh; width: 360px !important; transform: translateX(-50%); }
+.head-warning .note { max-width: 800px; margin: 16px auto; }
