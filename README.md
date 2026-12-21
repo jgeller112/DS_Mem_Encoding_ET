@@ -16,7 +16,7 @@ The order of screens comes from `lists/encoding_CB1.csv` (one row per screen, `d
 | Start_Encoding | video `4_BeginEnc` |
 | ET_instr | eye-tracking instructions, camera check, 15 s timing check |
 | Cal_instr | narrated calibration video (`videos/calibration_instructions.mp4`, 73 s, captions); `calvideo=0` uses 4 text pages instead |
-| Calibration | animal calibration (13 points), then validation (9 points), with one retry if error > `maxerr` |
+| Calibration | animal calibration (13 points), then validation (9 points), repeated (up to 3 attempts in total) while error > `maxerr` |
 | Encoding_Instructions | main-task instructions |
 | Encoding | centre dot (black → red, participant clicks it), picture **5 s** (gaze recorded), then "Would you be interested in learning more about this picture?" 👍 / 👎 |
 | Break | rest screen (every 15 pictures), followed by a quick recalibration |
@@ -42,6 +42,7 @@ The webcam needs http://localhost or https.
 | `calvideo=0` | on | text calibration instructions instead of the narrated video |
 | `skipvideos=1` | off | Continue is active while videos play (piloting) |
 | `duration` | 5000 | picture duration (ms) |
+| `attempts` | 3 | calibration attempts per round: if validation fails, calibrate again, up to this many times, then continue |
 | `headcheck` | on | warn at the red dot if the face is lost or the head moved closer/farther (`headcheck=0` = record only) |
 | `headrecal` | 3 | head warnings in one block that trigger an extra calibration (0 = never) |
 | `drift` | on | correct each picture's gaze using the gaze on the red dot (`drift=0` = record only) |

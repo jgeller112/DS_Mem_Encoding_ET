@@ -26,6 +26,7 @@
  *   duration=ms    picture duration (default 5000)
  *   headcheck=0    no head/face warnings at the red dot (face-lost time and distance are still recorded)
  *   headrecal=N    extra calibration after N head warnings in one block (default 3; 0 = never)
+ *   attempts=N     calibration attempts per round if validation fails (default 3)
  *   drift=0        record the gaze offset on the red dot but don't correct the picture's gaze (default: correct)
  *   fixation=ms    time the centre dot stays black before turning red (default 1000; 0 = no dot screen)
  *   maxerr=x       recalibrate if validation error > x × screen diagonal (default 0.15)
@@ -71,6 +72,7 @@ const VIDEOS = {
     imageMs: num("duration", 5000),
     fixationMs: num("fixation", 1000),
     maxError: num("maxerr", 0.15),
+    maxAttempts: Math.max(1, num("attempts", 3)), // calibration attempts per round before moving on
     headCheck: flag("headcheck", true), // warn at the red dot if the face is lost / head moved; recalibrate after repeated warnings
     headRecalAfter: num("headrecal", 3), // warnings within one block that trigger an extra calibration (0 = never)
     fakeFace: flag("fakeface", false), // testing only (with mouse=1): simulated camera frames, set window.__fakeFace
@@ -479,6 +481,45 @@ const VIDEOS = {
     : "";
   let calibrationRound = 0;
 
+  // Calibrate + validate; if validation fails, try again, up to CONFIG.maxAttempts attempts in total.
+  // After the last attempt the study goes on regardless (the data show the attempts and their errors).
+  const failedValidation = (round) => {
+    const v = jsPsych.data.get().filter({ phase: "validation", calibration_round: round }).last(1).values()[0];
+    return !v || v.median_error_viewport == null || v.median_error_viewport > CONFIG.maxError;
+  };
+  function calibrationAttempts(round) {
+    const steps = [
+      { ...animalBase, mode: "calibrate", data: { phase: "calibration", calibration_round: round, attempt: 1 } },
+      { ...animalBase, mode: "validate", data: { phase: "validation", calibration_round: round, attempt: 1 } },
+    ];
+    if (CONFIG.mouse && !q.has("attempts")) return steps; // mouse testing: no retries unless attempts= is given
+    for (let attempt = 2; attempt <= CONFIG.maxAttempts; attempt++) {
+      steps.push({
+        timeline: [
+          {
+            type: jsPsychHtmlButtonResponse,
+            stimulus: page(`
+              <div class="friends">🐶🐱</div>
+              <h2>Let's try that again (try ${attempt} of ${CONFIG.maxAttempts})</h2>
+              <p>The computer could not follow your eyes well enough yet. This often helps:</p>
+              <ul class="checklist">
+                <li>💡 Light on your face (no bright window behind you)</li>
+                <li>📏 About an arm's length from the screen, face in the middle</li>
+                <li>👀 Keep your eyes on the red dot${untilGone}</li>
+                <li>🧍 Keep your head still. Move only your eyes.</li>
+              </ul>`, "center"),
+            choices: ["Try again"],
+            data: { phase: "calibration_retry_intro", calibration_round: round, attempt },
+          },
+          { ...animalBase, mode: "calibrate", data: { phase: "calibration", calibration_round: round, attempt } },
+          { ...animalBase, mode: "validate", data: { phase: "validation", calibration_round: round, attempt } },
+        ],
+        conditional_function: () => failedValidation(round),
+      });
+    }
+    return steps;
+  }
+
   function calibrationBlock() {
     calibrationRound++;
     const round = calibrationRound;
@@ -499,35 +540,7 @@ const VIDEOS = {
         data: { phase: "recalibration_reminder", calibration_round: round },
       });
     }
-    steps.push({ ...animalBase, mode: "calibrate", data: { phase: "calibration", calibration_round: round, attempt: 1 } });
-    steps.push({ ...animalBase, mode: "validate", data: { phase: "validation", calibration_round: round, attempt: 1 } });
-    if (!CONFIG.mouse) {
-      steps.push({
-        timeline: [
-          {
-            type: jsPsychHtmlButtonResponse,
-            stimulus: page(`
-              <div class="friends">🐶🐱</div>
-              <h2>Let's try that once more</h2>
-              <p>The computer could not follow your eyes well enough yet. This often helps:</p>
-              <ul class="checklist">
-                <li>💡 Light on your face (no bright window behind you)</li>
-                <li>📏 About an arm's length from the screen, face in the middle</li>
-                <li>👀 Keep your eyes on the red dot${untilGone}</li>
-                <li>🧍 Keep your head still. Move only your eyes.</li>
-              </ul>`, "center"),
-            choices: ["Try again"],
-            data: { phase: "calibration_retry_intro", calibration_round: round },
-          },
-          { ...animalBase, mode: "calibrate", data: { phase: "calibration", calibration_round: round, attempt: 2 } },
-          { ...animalBase, mode: "validate", data: { phase: "validation", calibration_round: round, attempt: 2 } },
-        ],
-        conditional_function: () => {
-          const v = jsPsych.data.get().filter({ phase: "validation", calibration_round: round }).last(1).values()[0];
-          return !v || v.median_error_viewport == null || v.median_error_viewport > CONFIG.maxError;
-        },
-      });
-    }
+    steps.push(...calibrationAttempts(round));
     return { timeline: steps };
   }
 
@@ -547,8 +560,7 @@ const VIDEOS = {
           choices: ["Start"],
           data: { phase: "head_recalibration_intro" },
         },
-        { ...animalBase, mode: "calibrate", data: { phase: "calibration", calibration_round: "extra", attempt: 1 } },
-        { ...animalBase, mode: "validate", data: { phase: "validation", calibration_round: "extra", attempt: 1 } },
+        ...calibrationAttempts("extra"),
       ],
       conditional_function: () => {
         if (!needHeadRecal) return false;
