@@ -139,3 +139,10 @@ camera image (bigger = closer). During each calibration the experiment stores th
 - If the participant leaves full screen anyway (Esc, a pop-up, switching windows), a "Back to full screen" screen appears
   after the camera setup and before every calibration (`fullscreen_reenter` rows, with `at`).
 
+### Pictures load before they are shown
+
+All pictures are decoded into memory after the loading screen and kept there, and the red dot only turns red once the
+next picture is ready (`image_wait_ms` on the dot row). Picture rows record `image_loaded` (ready at trial start) and
+`image_onset_delay_ms` (0 = shown at once). The `preload` row records the browser (`user_agent`), `screen_size` and
+`device_pixel_ratio`.
+

@@ -257,7 +257,21 @@ const VIDEOS = {
   }
   let lastDrift = null; // from the dot just before the current picture
 
-  const fixation = (phase) => ({
+  // ----- picture cache -----
+  // Decoded <img> objects kept in memory for the whole session, so a picture appears the moment its
+  // trial starts. (The browser's normal cache expires after 10 minutes on GitHub Pages, and then each
+  // picture would be fetched again and show up late.)
+  const imgCache = {};
+  const cacheImage = (url) => {
+    if (!imgCache[url]) {
+      const im = new Image();
+      im.src = url;
+      imgCache[url] = { im, ready: im.decode().then(() => true, () => false) };
+    }
+    return imgCache[url];
+  };
+
+  const fixation = (phase, r) => ({
     type: jsPsychHtmlKeyboardResponse,
     stimulus: `<div class="dot-instr">Please click on the red dot.</div>
       <div id="fix-dot" class="fix-dot" role="button" aria-label="dot"></div>`,
@@ -279,12 +293,18 @@ const VIDEOS = {
       const tLoad = performance.now();
       let t0 = null, redAt = null, early = 0, timer = null;
       const head = { head_warning: false, head_problem: null, head_warning_ms: 0 };
+      const next = r ? cacheImage(imagePath(r.Composite_Image)) : null;
+      let imgWait = 0;
       const startDot = () => {
         t0 = performance.now();
-        timer = setTimeout(() => {
+        const minTime = new Promise((res) => { timer = setTimeout(res, CONFIG.fixationMs); });
+        // The dot turns red when the black time is over AND the next picture is ready to show.
+        Promise.all([minTime, next ? next.ready : true]).then(() => {
+          if (!document.body.contains(dot)) return;
+          imgWait = Math.max(0, Math.round(performance.now() - t0 - CONFIG.fixationMs));
           dot.classList.add("red");
           redAt = performance.now();
-        }, CONFIG.fixationMs);
+        });
       };
       dot.addEventListener("pointerdown", (e) => {
         if (redAt === null) { early++; return; }
@@ -297,6 +317,7 @@ const VIDEOS = {
           early_clicks: early,
           click_x: Math.round(e.clientX),
           click_y: Math.round(e.clientY),
+          image_wait_ms: imgWait, // extra time the dot stayed black while the next picture was loading
           ...head,
         });
       });
@@ -387,10 +408,18 @@ const VIDEOS = {
       on_load: () => {
         if (!CONFIG.mouse) document.body.classList.add("hide-cursor");
         const el = document.getElementById(IMG_ID);
+        const tl = performance.now();
+        const rect = () => {
+          const b = el && el.getBoundingClientRect();
+          window.__imgRect = b ? { x: b.x, y: b.y, width: b.width, height: b.height, top: b.top, bottom: b.bottom, left: b.left, right: b.right } : null;
+        };
         window.__imgOK = !!(el && el.complete && el.naturalWidth > 0);
-        if (!window.__imgOK) console.warn("Picture not loaded when shown:", r.Composite_Image);
-        const b = el && el.getBoundingClientRect();
-        window.__imgRect = b ? { x: b.x, y: b.y, width: b.width, height: b.height, top: b.top, bottom: b.bottom, left: b.left, right: b.right } : null;
+        window.__imgDelay = window.__imgOK ? 0 : null;
+        rect();
+        if (!window.__imgOK && el) {
+          console.warn("Picture not loaded when shown:", r.Composite_Image);
+          el.addEventListener("load", () => { window.__imgDelay = Math.round(performance.now() - tl); rect(); }, { once: true });
+        }
         if (phase === "encoding" && CONFIG.mouse) {
           const t0 = performance.now();
           const samples = (window.__mouseSamples = []);
@@ -401,6 +430,7 @@ const VIDEOS = {
       on_finish: (data) => {
         document.body.classList.remove("hide-cursor");
         data.image_loaded = window.__imgOK; // false = the picture had not loaded when the trial started
+        data.image_onset_delay_ms = window.__imgDelay; // ms until it appeared (null = never during the trial)
         if (phase === "practice") {
           data.practice_trial = ++practiceCount;
           data.practice_round = practiceRound;
@@ -425,7 +455,8 @@ const VIDEOS = {
         } else {
           data.gaze_data = data.saccade_data;
         }
-        data.image_rect = (data.saccade_targets && data.saccade_targets[`#${IMG_ID}`]) || window.__imgRect;
+        const st = data.saccade_targets && data.saccade_targets[`#${IMG_ID}`];
+        data.image_rect = st && st.width > 0 ? st : window.__imgRect; // SaccadeJS measures at trial start; if 0 wide, use the size after loading
         const R = data.image_rect;
         // Drift correction from the red dot just before this picture.
         const raw = data.gaze_data || [];
@@ -563,7 +594,7 @@ const VIDEOS = {
 
   // Inserted after every red dot; runs only when the dot after a head warning showed too much drift.
   // Ends with a new red dot, so the picture's drift correction comes from the new calibration.
-  function headRecal() {
+  function headRecal(r) {
     return {
       timeline: [
         refullscreen("head recalibration"),
@@ -580,7 +611,7 @@ const VIDEOS = {
           data: { phase: "head_recalibration_intro" },
         },
         ...calibrationAttempts("extra"),
-        fixation("encoding"),
+        fixation("encoding", r),
       ],
       conditional_function: () => {
         if (!needHeadRecal) return false;
@@ -747,6 +778,12 @@ const VIDEOS = {
     show_progress_bar: true,
     message: "<p>Loading the study… this can take a minute.</p>",
     data: { phase: "preload" },
+    on_finish: (data) => {
+      allImages.forEach(cacheImage);
+      data.user_agent = navigator.userAgent; // browser + OS, to check browser-specific problems
+      data.screen_size = `${screen.width}x${screen.height}`;
+      data.device_pixel_ratio = window.devicePixelRatio;
+    },
   });
 
   const setUsername = (name) => {
@@ -838,7 +875,7 @@ const VIDEOS = {
           });
         }
         // Collected here; added to the timeline (as a repeatable block) at End_of_prac.
-        if (CONFIG.fixationMs > 0) practiceTrials.push(fixation("practice"));
+        if (CONFIG.fixationMs > 0) practiceTrials.push(fixation("practice", r));
         practiceTrials.push(pictureTrial(r, "practice"));
         practiceTrials.push(interestTrial(r, "practice"));
         break;
@@ -911,8 +948,8 @@ const VIDEOS = {
 
       case "Encoding":
         if (CONFIG.fixationMs > 0) {
-          timeline.push(fixation("encoding"));
-          timeline.push(headRecal());
+          timeline.push(fixation("encoding", r));
+          timeline.push(headRecal(r));
         }
         timeline.push(pictureTrial(r, "encoding"));
         timeline.push(interestTrial(r, "encoding"));
