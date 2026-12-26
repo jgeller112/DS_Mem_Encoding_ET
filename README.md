@@ -130,3 +130,12 @@ camera image (bigger = closer). During each calibration the experiment stores th
   (eye distance / baseline); calibration rows `head_baseline_iod`; end row `head_warnings`, `head_recalibrations`, `n_head_moved_trials`.
 - URL: `headcheck=0` turns the warnings off (still recorded); `recaldrift=F` changes the 8% (0 = never recalibrate).
 
+### Camera permission and full screen
+
+- The camera is requested on its own screen **right after the welcome page, before full screen**. The browser's permission
+  pop-up would otherwise throw the participant out of full screen. The answer is remembered for the visit, so the
+  camera setup later does not ask again (`camera_permission` row, `camera_allowed`). If the camera is blocked or busy,
+  the screen explains how to fix it and offers "Try again".
+- If the participant leaves full screen anyway (Esc, a pop-up, switching windows), a "Back to full screen" screen appears
+  after the camera setup and before every calibration (`fullscreen_reenter` rows, with `at`).
+

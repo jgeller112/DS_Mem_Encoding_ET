@@ -540,6 +540,7 @@ const VIDEOS = {
     calibrationRound++;
     const round = calibrationRound;
     const steps = [];
+    steps.push(refullscreen("calibration " + round));
     if (round > 1) {
       steps.push({
         type: jsPsychHtmlButtonResponse,
@@ -565,6 +566,7 @@ const VIDEOS = {
   function headRecal() {
     return {
       timeline: [
+        refullscreen("head recalibration"),
         {
           type: jsPsychHtmlButtonResponse,
           stimulus: page(`<div class="friends">🐰🐸🦉</div>
@@ -586,6 +588,54 @@ const VIDEOS = {
         extraRecalCount++;
         return true;
       },
+    };
+  }
+
+  function cameraPermission() {
+    return {
+      type: jsPsychHtmlButtonResponse,
+      stimulus: page(`<div class="friends">📷</div>
+        <h2>Please allow the camera</h2>
+        <p>This study uses your webcam to see where you are looking on the screen.
+        <strong>No video is recorded or sent anywhere</strong>; only the gaze positions are saved.</p>
+        <p>Click the button below. Your browser will ask to use the camera: please click <strong>Allow</strong>.</p>
+        <p id="cam-status" class="note" style="display:none"></p>`, "center"),
+      choices: ["Allow camera"],
+      data: { phase: "camera_permission" },
+      on_load: () => {
+        const btn = document.querySelector("#jspsych-html-button-response-btngroup button");
+        const status = document.getElementById("cam-status");
+        btn.addEventListener("click", async (e) => {
+          e.stopImmediatePropagation();
+          btn.disabled = true;
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+            stream.getTracks().forEach((t) => t.stop());
+            jsPsych.finishTrial({ camera_allowed: true });
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = "Try again";
+            status.style.display = "";
+            status.innerHTML = err && err.name === "NotAllowedError"
+              ? "The camera was blocked. Click the camera icon in the address bar, choose <strong>Allow</strong>, then click <strong>Try again</strong>."
+              : "We could not start the camera (" + (err && err.name) + "). Check that it is connected and not used by another program (e.g. Zoom video), then click <strong>Try again</strong>.";
+          }
+        }, true);
+      },
+    };
+  }
+
+  // If the participant has left full screen (Esc, a pop-up, switching windows), ask them to go back.
+  function refullscreen(label) {
+    return {
+      timeline: [{
+        type: jsPsychFullscreen,
+        fullscreen_mode: true,
+        message: page(`<div class="friends">🖥️</div><h2>Back to full screen</h2><p>Please click the button to go back to full screen.</p>`, "center"),
+        button_label: "Full screen",
+        data: { phase: "fullscreen_reenter", at: label },
+      }],
+      conditional_function: () => CONFIG.fullscreen && !document.fullscreenElement,
     };
   }
 
@@ -629,6 +679,7 @@ const VIDEOS = {
         });
       }
     }
+    t.push(refullscreen("after camera setup"));
     return { timeline: t };
   }
 
@@ -756,6 +807,10 @@ const VIDEOS = {
           choices: ["Start"],
           data: { phase: "welcome" },
         });
+        // Ask for the camera now, before full screen: the browser's permission pop-up would
+        // otherwise throw the participant out of full screen later. The answer is remembered
+        // for the rest of the visit, so SaccadeJS does not ask again.
+        if (!CONFIG.mouse) timeline.push(cameraPermission());
         if (CONFIG.fullscreen) {
           timeline.push({
             type: jsPsychFullscreen,
