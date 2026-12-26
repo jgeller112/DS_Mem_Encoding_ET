@@ -394,13 +394,19 @@ const VIDEOS = {
   function pictureTrial(r, phase) {
     const record = phase === "encoding" && !CONFIG.mouse;
     return {
-      type: jsPsychImageKeyboardResponse,
-      stimulus: imagePath(r.Composite_Image),
-      stimulus_height: () => Math.round(window.innerHeight * 0.8),
-      maintain_aspect_ratio: true,
+      // The picture is shown by inserting the already-decoded <img> from the memory cache, so it is
+      // on screen in the trial's first frame. (The image plugin made a fresh <img> each time, which
+      // appeared 40-330 ms late.) The box has the picture's exact size from the start, so its position
+      // on screen is right even if it is measured before the picture is drawn.
+      type: jsPsychHtmlKeyboardResponse,
+      stimulus: () => {
+        const im = cacheImage(imagePath(r.Composite_Image)).im;
+        const nw = im.naturalWidth || 700, nh = im.naturalHeight || 550;
+        const h = Math.round(window.innerHeight * 0.8), w = Math.round((h * nw) / nh);
+        return `<div id="${IMG_ID}" style="width:${w}px;height:${h}px;margin:0 auto"></div>`;
+      },
       choices: "NO_KEYS",
       trial_duration: CONFIG.imageMs,
-      render_on_canvas: false,
       // SaccadeJS records gaze for the whole 5 s and the picture's position on screen (saccade_targets).
       extensions: record ? [{ type: jsPsychExtensionSaccade, params: { targets: [`#${IMG_ID}`] } }] : [],
       data: { phase, ...itemData(r) },
@@ -409,16 +415,29 @@ const VIDEOS = {
         if (!CONFIG.mouse) document.body.classList.add("hide-cursor");
         const el = document.getElementById(IMG_ID);
         const tl = performance.now();
-        const rect = () => {
-          const b = el && el.getBoundingClientRect();
-          window.__imgRect = b ? { x: b.x, y: b.y, width: b.width, height: b.height, top: b.top, bottom: b.bottom, left: b.left, right: b.right } : null;
+        const c = cacheImage(imagePath(r.Composite_Image));
+        const im = c.im;
+        im.style.cssText = "width:100%;height:100%;display:block";
+        const b = el.getBoundingClientRect();
+        window.__imgRect = { x: b.x, y: b.y, width: b.width, height: b.height, top: b.top, bottom: b.bottom, left: b.left, right: b.right };
+        window.__imgOK = im.complete && im.naturalWidth > 0;
+        // picture_onset_ms: ms from trial start to the first screen frame that shows the picture.
+        window.__picOnset = null;
+        const show = () => {
+          el.appendChild(im);
+          requestAnimationFrame((ts) => { window.__picOnset = Math.max(0, Math.round(ts - window.__picStart)); });
         };
-        window.__imgOK = !!(el && el.complete && el.naturalWidth > 0);
-        window.__imgDelay = window.__imgOK ? 0 : null;
-        rect();
-        if (!window.__imgOK && el) {
-          console.warn("Picture not loaded when shown:", r.Composite_Image);
-          el.addEventListener("load", () => { window.__imgDelay = Math.round(performance.now() - tl); rect(); }, { once: true });
+        if (window.__imgOK) {
+          show();
+          window.__imgDelay = 0;
+        } else {
+          console.warn("Picture not ready when shown:", r.Composite_Image);
+          window.__imgDelay = null;
+          c.ready.then(() => {
+            if (!document.body.contains(el)) return;
+            show();
+            window.__imgDelay = Math.round(performance.now() - tl);
+          });
         }
         if (phase === "encoding" && CONFIG.mouse) {
           const t0 = performance.now();
@@ -431,6 +450,7 @@ const VIDEOS = {
         document.body.classList.remove("hide-cursor");
         data.image_loaded = window.__imgOK; // false = the picture had not loaded when the trial started
         data.image_onset_delay_ms = window.__imgDelay; // ms until it appeared (null = never during the trial)
+        data.picture_onset_ms = window.__picOnset; // ms from trial start to the first frame showing the picture
         if (phase === "practice") {
           data.practice_trial = ++practiceCount;
           data.practice_round = practiceRound;
@@ -470,14 +490,20 @@ const VIDEOS = {
           data.gaze_data_raw = raw;
           data.gaze_data = g;
           // Uncorrected versions of the key measures, for comparison.
-          const rs = GazeMeasures.sideStats(raw, window.innerWidth, window.innerHeight, CONFIG.imageMs, data.object_side);
+          const on0 = window.__picOnset || 0;
+          const rawOn = on0 > 0 ? raw.filter((s2) => s2.t >= on0).map((s2) => ({ ...s2, t: s2.t - on0 })) : raw;
+          const rs = GazeMeasures.sideStats(rawOn, window.innerWidth, window.innerHeight, CONFIG.imageMs - on0, data.object_side);
           data.prop_left_raw = rs.prop_left;
           data.prop_object_side_raw = rs.prop_object_side;
         }
         data.n_gaze_samples = g.length;
         data.prop_on_image = R && g.length ? g.filter((s) => s.x >= R.left && s.x <= R.right && s.y >= R.top && s.y <= R.bottom).length / g.length : null;
         // Left/right screen-half ROIs: looking time per side, relative to the object's side, first look, etc.
-        Object.assign(data, GazeMeasures.sideStats(g, window.innerWidth, window.innerHeight, CONFIG.imageMs, data.object_side));
+        // Left/right measures count from the moment the picture was on screen (picture_onset_ms),
+        // so first-look latencies are not inflated if the picture appeared late.
+        const on = data.picture_onset_ms || 0;
+        const gOn = on > 0 ? g.filter((s2) => s2.t >= on).map((s2) => ({ ...s2, t: s2.t - on })) : g;
+        Object.assign(data, GazeMeasures.sideStats(gOn, window.innerWidth, window.innerHeight, CONFIG.imageMs - on, data.object_side));
       },
     };
   }

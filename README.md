@@ -141,8 +141,11 @@ camera image (bigger = closer). During each calibration the experiment stores th
 
 ### Pictures load before they are shown
 
-All pictures are decoded into memory after the loading screen and kept there, and the red dot only turns red once the
+All pictures are decoded into memory after the loading screen and kept there, and each picture trial shows that decoded
+picture directly (the jsPsych image plugin made a new copy that appeared 40–330 ms late), and the red dot only turns red once the
 next picture is ready (`image_wait_ms` on the dot row). Picture rows record `image_loaded` (ready at trial start) and
-`image_onset_delay_ms` (0 = shown at once). The `preload` row records the browser (`user_agent`), `screen_size` and
+`image_onset_delay_ms` (0 = shown at once) and `picture_onset_ms` (ms from trial start to the first screen frame showing the
+picture). All left/right measures count from `picture_onset_ms`; `gaze_data` keeps times from trial start, so subtract
+`picture_onset_ms` to get time from picture onset. The `preload` row records the browser (`user_agent`), `screen_size` and
 `device_pixel_ratio`.
 
