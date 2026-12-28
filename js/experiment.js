@@ -195,11 +195,13 @@ const VIDEOS = {
 
   // ----- head monitor -----
   // SaccadeJS reports every camera frame: whether a face was found and the distance between the eyes
-  // in the camera image (bigger = closer). We keep the last 30 s of frames. The baseline distance is
-  // taken during each calibration; a change of more than 20% means the participant moved closer/farther.
-  const HEAD = { checkMs: 1000, minFaceProp: 0.6, minRatio: 0.8, maxRatio: 1.25, goodForMs: 1000 };
+  // in the camera image (bigger = closer). We keep the last 30 s of frames. The reference distance
+  // comes from the FIRST calibration round and then stays fixed, so sitting too far away during a later
+  // calibration can't become the new normal. More than 20% off = the participant moved closer/farther.
+  const HEAD = { checkMs: 1000, minFaceProp: 0.6, minRatio: 0.8, maxRatio: 1.25, goodForMs: 1000, helpMs: 30000 };
   const headFrames = [];
   let headBaseline = null, headStarted = false;
+  let headDistanceOff = false; // "Continue anyway" was pressed: no distance checks until the next calibration round
   const headEnabled = () => !CONFIG.mouse || CONFIG.fakeFace;
   function startHeadMonitor() {
     if (headStarted || !headEnabled()) return;
@@ -230,9 +232,74 @@ const VIDEOS = {
   function headProblem(st) {
     if (!st.n) return null; // no frames: can't tell
     if (st.faceProp < HEAD.minFaceProp) return "face not found";
+    if (headDistanceOff) return null;
     if (st.ratio != null && st.ratio > HEAD.maxRatio) return "too close";
     if (st.ratio != null && st.ratio < HEAD.minRatio) return "too far";
     return null;
+  }
+  // Pause screen: large camera view until the face is visible at the right distance for goodForMs.
+  // After helpMs it also offers "Continue anyway", so a session can never get stuck here.
+  function headPause(problem, done) {
+    const box = document.createElement("div");
+    box.className = "head-warning";
+    // Gentle, simple wording (written for participants with Down syndrome).
+    const msg = (p) => p === "too close" ? "You are a little close. 🙂<br>Please sit back a bit, like before."
+      : p === "too far" ? "You are a little far away. 🙂<br>Please come a bit closer, like before."
+      : "Where did you go? 🙂<br>Please look at the screen so the camera can see you.";
+    box.innerHTML = `<div class="friends">🐰</div><h2>Let's get comfy again</h2><p class="hw-msg">${msg(problem)}</p>
+      <p class="hw-note">You are doing great! We will keep going in a moment.</p>
+      <div class="hw-help" style="display:none"><p>Please ask the researcher for help.</p>
+        <button type="button" class="jspsych-btn">Continue anyway</button></div>`;
+    jsPsych.getDisplayElement().appendChild(box);
+    const ext = CONFIG.mouse ? null : jsPsych.extensions.saccade;
+    if (ext) { ext.showVideo(); document.body.classList.add("show-camera-big"); }
+    const tw = performance.now();
+    let current = problem;
+    const finish = (override) => {
+      clearInterval(poll);
+      clearTimeout(help);
+      if (override && current !== "face not found") headDistanceOff = true;
+      if (ext) { ext.hideVideo(); document.body.classList.remove("show-camera-big"); }
+      box.remove();
+      done({ head_warning: true, head_problem: problem, head_warning_ms: Math.round(performance.now() - tw), head_override: override });
+    };
+    const poll = setInterval(() => {
+      const now = performance.now();
+      const p = headProblem(headStats(now - HEAD.goodForMs, now));
+      if (p) { current = p; box.querySelector(".hw-msg").innerHTML = msg(p); return; }
+      if (now - tw >= HEAD.goodForMs) finish(false);
+    }, 200);
+    const help = setTimeout(() => { box.querySelector(".hw-help").style.display = ""; }, HEAD.helpMs);
+    box.querySelector("button").addEventListener("click", () => finish(true));
+  }
+  // Runs before every calibration attempt: calibration starts only once the participant is in position.
+  // Round 1 sets the reference distance, so there only the face is checked.
+  function headGate(round, attempt) {
+    return {
+      timeline: [{
+        type: jsPsychHtmlKeyboardResponse,
+        stimulus: "",
+        choices: "NO_KEYS",
+        trial_duration: null,
+        data: { phase: "head_check", calibration_round: round, attempt },
+        on_load: () => {
+          startHeadMonitor();
+          if (round === 1) headBaseline = null;
+          if (round !== "extra" && attempt === 1) headDistanceOff = false;
+          const none = { head_warning: false, head_problem: null, head_warning_ms: 0, head_override: false };
+          const check = () => {
+            const now = performance.now();
+            const st = headStats(now - HEAD.checkMs, now);
+            const done = (res) => jsPsych.finishTrial({ ...res, head_distance_ratio: headStats(performance.now() - HEAD.checkMs).ratio });
+            const problem = headProblem(st);
+            if (problem) headPause(problem, done); else done(none);
+          };
+          // Give the camera a moment if the monitor has only just started.
+          setTimeout(check, headStats(performance.now() - HEAD.checkMs).n ? 0 : HEAD.checkMs);
+        },
+      }],
+      conditional_function: () => CONFIG.headCheck && headEnabled(),
+    };
   }
   let needHeadRecal = false, extraRecalCount = 0;
 
@@ -292,7 +359,7 @@ const VIDEOS = {
       const instr = document.querySelector(".dot-instr");
       const tLoad = performance.now();
       let t0 = null, redAt = null, early = 0, timer = null;
-      const head = { head_warning: false, head_problem: null, head_warning_ms: 0 };
+      const head = { head_warning: false, head_problem: null, head_warning_ms: 0, head_override: false };
       const next = r ? cacheImage(imagePath(r.Composite_Image)) : null;
       let imgWait = 0;
       const startDot = () => {
@@ -321,38 +388,17 @@ const VIDEOS = {
           ...head,
         });
       });
-      // Head check: was the face visible, at the calibration distance, in the last second?
+      // Head check: was the face visible, at the round 1 distance, in the last second?
       const problem = phase === "encoding" && CONFIG.headCheck && headEnabled() ? headProblem(headStats(tLoad - HEAD.checkMs, tLoad)) : null;
       if (!problem) return startDot();
-      head.head_warning = true;
-      head.head_problem = problem;
       dot.style.display = "none";
       instr.style.display = "none";
-      const box = document.createElement("div");
-      box.className = "head-warning";
-      // Gentle, simple wording (written for participants with Down syndrome).
-      const msg = (p) => p === "too close" ? "You are a little close. 🙂<br>Please sit back a bit, like before."
-        : p === "too far" ? "You are a little far away. 🙂<br>Please come a bit closer, like before."
-        : "Where did you go? 🙂<br>Please look at the screen so the camera can see you.";
-      box.innerHTML = `<div class="friends">🐰</div><h2>Let's get comfy again</h2><p class="hw-msg">${msg(problem)}</p>
-        <p class="hw-note">You are doing great! We will keep going in a moment.</p>`;
-      jsPsych.getDisplayElement().appendChild(box);
-      const ext = CONFIG.mouse ? null : jsPsych.extensions.saccade;
-      if (ext) { ext.showVideo(); document.body.classList.add("show-camera-big"); }
-      const tw = performance.now();
-      const poll = setInterval(() => {
-        const now = performance.now();
-        const p = headProblem(headStats(now - HEAD.goodForMs, now));
-        if (p) { box.querySelector(".hw-msg").innerHTML = msg(p); return; }
-        if (now - tw < HEAD.goodForMs) return;
-        clearInterval(poll);
-        head.head_warning_ms = Math.round(now - tw);
-        if (ext) { ext.hideVideo(); document.body.classList.remove("show-camera-big"); }
-        box.remove();
+      headPause(problem, (res) => {
+        Object.assign(head, res);
         dot.style.display = "";
         instr.style.display = "";
         startDot();
-      }, 200);
+      });
     },
     on_finish: (data) => {
       if (phase !== "encoding") return;
@@ -461,7 +507,7 @@ const VIDEOS = {
         if (headEnabled()) {
           const hs = headStats(window.__picStart);
           data.face_found_prop = hs.faceProp;       // share of camera frames with a face during the picture
-          data.head_distance_ratio = hs.ratio;      // eye distance / calibration baseline (>1 closer, <1 farther)
+          data.head_distance_ratio = hs.ratio;      // eye distance / round 1 reference (>1 closer, <1 farther)
           data.head_distance_ratio_min = hs.rLo;    // 5th percentile during the picture
           data.head_distance_ratio_max = hs.rHi;    // 95th percentile during the picture
           data.head_moved =
@@ -498,9 +544,9 @@ const VIDEOS = {
         }
         data.n_gaze_samples = g.length;
         data.prop_on_image = R && g.length ? g.filter((s) => s.x >= R.left && s.x <= R.right && s.y >= R.top && s.y <= R.bottom).length / g.length : null;
-        // Left/right screen-half ROIs: looking time per side, relative to the object's side, first look, etc.
+        // Left/right screen-half ROIs: looking time per side, also relative to the object's side.
         // Left/right measures count from the moment the picture was on screen (picture_onset_ms),
-        // so first-look latencies are not inflated if the picture appeared late.
+        // so time before a late picture appeared is not counted as looking.
         const on = data.picture_onset_ms || 0;
         const gOn = on > 0 ? g.filter((s2) => s2.t >= on).map((s2) => ({ ...s2, t: s2.t - on })) : g;
         Object.assign(data, GazeMeasures.sideStats(gOn, window.innerWidth, window.innerHeight, CONFIG.imageMs - on, data.object_side));
@@ -539,8 +585,11 @@ const VIDEOS = {
     on_finish: (data) => {
       if (data.phase !== "calibration" || !headEnabled()) return;
       const hs = headStats(window.__calStart);
-      if (hs.iod) headBaseline = hs.iod; // the distance the participant should keep until the next calibration
-      data.head_baseline_iod = hs.iod;
+      if (data.calibration_round === 1 && hs.iod) headBaseline = hs.iod; // the reference for the whole session
+      data.head_baseline_iod = hs.iod; // eye distance during this calibration
+      data.head_reference_iod = headBaseline;
+      data.head_distance_ratio = hs.iod && headBaseline ? hs.iod / headBaseline : null;
+      data.head_distance_ok = !["too close", "too far"].includes(headProblem({ ...hs, ratio: data.head_distance_ratio }));
       data.face_found_prop = hs.faceProp;
     },
   };
@@ -558,10 +607,14 @@ const VIDEOS = {
   // After the last attempt the study goes on regardless (the data show the attempts and their errors).
   const failedValidation = (round) => {
     const v = jsPsych.data.get().filter({ phase: "validation", calibration_round: round }).last(1).values()[0];
-    return !v || v.median_error_width == null || v.median_error_width > CONFIG.maxError;
+    if (!v || v.median_error_width == null || v.median_error_width > CONFIG.maxError) return true;
+    // Also calibrate again if they moved out of position while calibrating.
+    const c = jsPsych.data.get().filter({ phase: "calibration", calibration_round: round }).last(1).values()[0];
+    return CONFIG.headCheck && !!c && c.head_distance_ok === false;
   };
   function calibrationAttempts(round) {
     const steps = [
+      headGate(round, 1),
       { ...animalBase, mode: "calibrate", data: { phase: "calibration", calibration_round: round, attempt: 1 } },
       { ...animalBase, mode: "validate", data: { phase: "validation", calibration_round: round, attempt: 1 } },
     ];
@@ -584,6 +637,7 @@ const VIDEOS = {
             choices: ["Try again"],
             data: { phase: "calibration_retry_intro", calibration_round: round, attempt },
           },
+          headGate(round, attempt),
           { ...animalBase, mode: "calibrate", data: { phase: "calibration", calibration_round: round, attempt } },
           { ...animalBase, mode: "validate", data: { phase: "validation", calibration_round: round, attempt } },
         ],
@@ -1070,6 +1124,9 @@ const VIDEOS = {
       data.drift_n_ok = ok.length;
       data.drift_n_trials = fx.length;
       data.head_warnings = fx.filter((r) => r.head_warning).length;
+      const checks = jsPsych.data.get().filter({ phase: "head_check" }).values();
+      data.head_warnings_calibration = checks.filter((r) => r.head_warning).length;
+      data.head_overrides = [...fx, ...checks].filter((r) => r.head_override).length;
       data.head_recalibrations = extraRecalCount;
       data.n_head_moved_trials = jsPsych.data.get().filter({ phase: "encoding" }).values().filter((r) => r.head_moved).length;
       data.drift_median_offset_px = ok.length ? median(ok.map((r) => r.drift_offset_px)) : null;

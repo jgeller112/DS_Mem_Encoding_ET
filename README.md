@@ -62,8 +62,7 @@ Quick pilot without a webcam: `?pid=TEST&mouse=1&skipvideos=1&save=local`
 - **Left/right ROIs** (screen halves, split at `roi_midline_x`), on every `encoding` row:
   `left_ms`, `right_ms`, `offscreen_ms`, `lost_ms`, `prop_tracked`, `prop_left`, `prop_right`,
   `object_side_ms`, `other_side_ms`, `prop_object_side`, `object_minus_other_ms`,
-  `first_side` (ignoring the central 5% band), `first_side_latency_ms`, `first_look_object_side`,
-  `latency_to_object_side_ms`, `side_switches`, `valid_trial` (≥50% of the 5 s tracked), and `interest` / `interest_rt`.
+  `valid_trial` (≥50% of the 5 s tracked), and `interest` / `interest_rt`.
   Looking time = time from each gaze sample to the next, capped at 100 ms, so tracking dropouts aren't counted (see `js/gaze-measures.js`).
 - **Summary** on the `end` row: `gaze_summary` (valid trials, overall and by emotion, object side, condition and interest),
   `percent_correct_half_by_round` (last attempt of each round),
@@ -112,22 +111,30 @@ picture's gaze before the left/right measures are computed.
 ### Head position check
 
 SaccadeJS reports, for every camera frame, whether it found a face and the distance between the eyes in the
-camera image (bigger = closer). During each calibration the experiment stores that distance as the baseline.
+camera image (bigger = closer). The distance during the **first calibration round** is the reference for the whole
+session; later calibrations do not change it.
+
+- **Before every calibration attempt** (`head_check` rows): the same pause screen as below appears if the face is not
+  visible or the distance is more than 20% off; calibration starts once they are back. (Round 1: face only.)
+- **After a calibration:** if they were out of position during it (`head_distance_ok: false`), it counts as failed and
+  is repeated, within the `attempts` limit.
+- **If the pause lasts 30 s**, "Please ask the researcher for help" and a "Continue anyway" button appear
+  (`head_override: true`). Continuing turns off the distance check until the next scheduled calibration round.
 
 - **At the red dot before each picture:** if in the last second the face was found on fewer than 60% of frames, or the
-  eye distance changed by more than 20% from the baseline (too close / too far), the dot is replaced by a
+  eye distance is more than 20% off the reference (too close / too far), the dot is replaced by a
   "Please check your position" message with a large camera view. It continues by itself once the face has been in
   position for 1 s. Pictures are never interrupted.
 - **After a warning, the red dot decides about recalibration.** Once they are back in position and click the dot, the
   drift on that dot is checked. If it can't be measured or is larger than 8% of the screen diagonal (`recaldrift`), an extra
   calibration runs before the picture (`calibration_round: "extra"`, up to 3 attempts), followed by a new red dot.
-  It also sets a new baseline distance.
 - **During the picture** nothing is interrupted, but `head_moved` is set to true if the face was found on fewer than 60% of
-  frames, or the eye distance went more than 20% from the baseline (5th/95th percentile, `head_distance_ratio_min/max`).
+  frames, or the eye distance went more than 20% from the reference (5th/95th percentile, `head_distance_ratio_min/max`).
 - Data: dot rows `head_warning`, `head_problem` ("face not found" / "too close" / "too far"), `head_warning_ms`,
   `recal_needed`, `recal_reason`;
   picture rows `face_found_prop` (share of frames with a face during the picture) and `head_distance_ratio`
-  (eye distance / baseline); calibration rows `head_baseline_iod`; end row `head_warnings`, `head_recalibrations`, `n_head_moved_trials`.
+  (eye distance / reference); calibration rows `head_baseline_iod` (eye distance during that calibration), `head_reference_iod`,
+  `head_distance_ratio`, `head_distance_ok`; end row `head_warnings`, `head_warnings_calibration`, `head_overrides`, `head_recalibrations`, `n_head_moved_trials`.
 - URL: `headcheck=0` turns the warnings off (still recorded); `recaldrift=F` changes the 8% (0 = never recalibrate).
 
 ### Camera permission and full screen

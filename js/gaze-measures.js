@@ -10,9 +10,6 @@ var GazeMeasures = (function () {
   "use strict";
 
   const MAX_GAP_MS = 100;
-  /** For "first side looked at", ignore gaze within this fraction of the screen width around the
-   *  midline: after the central fixation cross, gaze starts at the middle. */
-  const FIRST_LOOK_MARGIN = 0.05;
   /** A trial counts as valid (and enters the summary) if at least this share of the 5 s was tracked. */
   const MIN_TRACKED_PROP = 0.5;
 
@@ -32,30 +29,18 @@ var GazeMeasures = (function () {
     const regionOf = (p) => (p.x < 0 || p.x > W || p.y < 0 || p.y > H ? "offscreen" : p.x < mid ? "left" : "right");
 
     const ms = { left: 0, right: 0, offscreen: 0 };
-    let switches = 0;
-    let lastSide = null;
     for (let i = 0; i < s.length; i++) {
       const start = Math.max(0, s[i].t);
       const nextT = i + 1 < s.length ? s[i + 1].t : duration;
       const end = Math.min(duration, nextT, s[i].t + MAX_GAP_MS);
       if (end <= start) continue;
-      const r = regionOf(s[i]);
-      ms[r] += end - start;
-      if (r !== "offscreen") {
-        if (lastSide && r !== lastSide) switches++;
-        lastSide = r;
-      }
+      ms[regionOf(s[i])] += end - start;
     }
 
     const onScreen = ms.left + ms.right;
     const tracked = onScreen + ms.offscreen;
     const other = objectSide === "left" ? "right" : "left";
     const hasSide = objectSide === "left" || objectSide === "right";
-
-    // First side looked at, ignoring the central band (where the fixation cross was).
-    const band = FIRST_LOOK_MARGIN * W;
-    const first = s.find((p) => p.t >= 0 && p.t <= duration && regionOf(p) !== "offscreen" && Math.abs(p.x - mid) > band);
-    const firstOnObject = hasSide ? s.find((p) => p.t >= 0 && p.t <= duration && regionOf(p) === objectSide) : null;
 
     return {
       roi_definition: "screen halves",
@@ -77,12 +62,6 @@ var GazeMeasures = (function () {
       other_side_ms: hasSide ? Math.round(ms[other]) : null,
       prop_object_side: hasSide && onScreen ? round(ms[objectSide] / onScreen) : null,
       object_minus_other_ms: hasSide ? Math.round(ms[objectSide] - ms[other]) : null,
-      // timing / order
-      first_side: first ? regionOf(first) : null,
-      first_side_latency_ms: first ? Math.round(first.t) : null,
-      first_look_object_side: first && hasSide ? regionOf(first) === objectSide : null,
-      latency_to_object_side_ms: firstOnObject ? Math.round(firstOnObject.t) : null,
-      side_switches: switches,
       valid_trial: tracked / duration >= MIN_TRACKED_PROP,
     };
   }
@@ -100,8 +79,6 @@ var GazeMeasures = (function () {
       mean_object_side_ms: mean(set.map((t) => t.object_side_ms)),
       mean_other_side_ms: mean(set.map((t) => t.other_side_ms)),
       mean_prop_left: mean(set.map((t) => t.prop_left)),
-      prop_first_look_object_side: mean(set.filter((t) => t.first_look_object_side != null).map((t) => (t.first_look_object_side ? 1 : 0))),
-      mean_latency_to_object_side_ms: mean(set.map((t) => t.latency_to_object_side_ms)),
     });
     const by = (key) => {
       const out = {};
@@ -124,5 +101,5 @@ var GazeMeasures = (function () {
     };
   }
 
-  return { sideStats, summarize, MAX_GAP_MS, FIRST_LOOK_MARGIN, MIN_TRACKED_PROP };
+  return { sideStats, summarize, MAX_GAP_MS, MIN_TRACKED_PROP };
 })();
