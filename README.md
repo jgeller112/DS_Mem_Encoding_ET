@@ -19,7 +19,7 @@ The order of screens comes from `lists/encoding_CB1.csv` (one row per screen, `d
 | Calibration | animal calibration (13 points), then validation (9 points), repeated (up to 3 attempts in total) while error > `maxerr` |
 | Encoding_Instructions | main-task instructions |
 | Encoding | centre dot (black → red, participant clicks it), picture **5 s** (gaze recorded), then "Would you be interested in learning more about this picture?" 👍 / 👎 |
-| Break | rest screen (every 15 pictures), followed by a quick recalibration |
+| Break | rest screen (every 15 pictures), followed by a quick recalibration. **Exit early** asks "Do you want to stop now?"; "Yes, stop" goes straight to the save screen (`exit_confirm` row; `exited_early` and `n_pictures_seen` on the `end` row) |
 | End | video `5_TYenc`, finish and upload (if DataPipe refuses the data, a backup file downloads and the participant is asked to send it) |
 
 Rows with the same `randomise_trials` number are shuffled among their own positions (Gorilla's rule).
@@ -44,7 +44,6 @@ The webcam needs http://localhost or https.
 | `duration` | 5000 | picture duration (ms) |
 | `attempts` | 3 | calibration attempts per round: if validation fails, calibrate again, up to this many times, then continue |
 | `headcheck` | on | warn at the red dot if the face is lost or the head moved closer/farther (`headcheck=0` = record only) |
-| `recaldrift` | 0.08 | after a head warning: recalibrate if the drift on the red dot is above this share of the screen diagonal (0 = never) |
 | `drift` | on | correct each picture's gaze using the gaze on the red dot (`drift=0` = record only) |
 | `fixation` | 1000 | how long the centre dot stays black before turning red (ms; 0 = skip the dot screen). The participant clicks the red dot to see the picture; `rt` (red → click), `early_clicks`, `click_x/y` are saved on the `*_fixation` rows |
 | `maxerr` | 0.15 | recalibrate if the median validation error > this × screen width (`median_error_width`) |
@@ -125,17 +124,15 @@ session; later calibrations do not change it.
   eye distance is more than 20% off the reference (too close / too far), the dot is replaced by a
   "Please check your position" message with a large camera view. It continues by itself once the face has been in
   position for 1 s. Pictures are never interrupted.
-- **After a warning, the red dot decides about recalibration.** Once they are back in position and click the dot, the
-  drift on that dot is checked. If it can't be measured or is larger than 8% of the screen diagonal (`recaldrift`), an extra
-  calibration runs before the picture (`calibration_round: "extra"`, up to 3 attempts), followed by a new red dot.
+- **After a warning**, once they are back in position, they click the red dot and the study goes on; there is no extra
+  calibration. The drift on that dot still corrects the next picture's gaze.
 - **During the picture** nothing is interrupted, but `head_moved` is set to true if the face was found on fewer than 60% of
   frames, or the eye distance went more than 20% from the reference (5th/95th percentile, `head_distance_ratio_min/max`).
-- Data: dot rows `head_warning`, `head_problem` ("face not found" / "too close" / "too far"), `head_warning_ms`,
-  `recal_needed`, `recal_reason`;
+- Data: dot rows `head_warning`, `head_problem` ("face not found" / "too close" / "too far"), `head_warning_ms`, and `head_override`;
   picture rows `face_found_prop` (share of frames with a face during the picture) and `head_distance_ratio`
   (eye distance / reference); calibration rows `head_baseline_iod` (eye distance during that calibration), `head_reference_iod`,
-  `head_distance_ratio`, `head_distance_ok`; end row `head_warnings`, `head_warnings_calibration`, `head_overrides`, `head_recalibrations`, `n_head_moved_trials`.
-- URL: `headcheck=0` turns the warnings off (still recorded); `recaldrift=F` changes the 8% (0 = never recalibrate).
+  `head_distance_ratio`, `head_distance_ok`; end row `head_warnings`, `head_warnings_calibration`, `head_overrides`, `n_head_moved_trials`.
+- URL: `headcheck=0` turns the warnings off (still recorded).
 
 ### Camera permission and full screen
 

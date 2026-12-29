@@ -25,7 +25,6 @@
  *   skipvideos=1   Continue button is active while videos play (piloting)
  *   duration=ms    picture duration (default 5000)
  *   headcheck=0    no head/face warnings at the red dot (face-lost time and distance are still recorded)
- *   recaldrift=F   after a head warning, recalibrate if the drift on the red dot is above F x screen diagonal (default 0.08; 0 = never)
  *   attempts=N     calibration attempts per round if validation fails (default 3)
  *   drift=0        record the gaze offset on the red dot but don't correct the picture's gaze (default: correct)
  *   fixation=ms    time the centre dot stays black before turning red (default 1000; 0 = no dot screen)
@@ -73,8 +72,7 @@ const VIDEOS = {
     fixationMs: num("fixation", 1000),
     maxError: num("maxerr", 0.15), // calibration passes if the median validation error is within this share of the screen WIDTH
     maxAttempts: Math.max(1, num("attempts", 3)), // calibration attempts per round before moving on
-    headCheck: flag("headcheck", true), // warn at the red dot if the face is lost / head moved; recalibrate after repeated warnings
-    recalDrift: num("recaldrift", 0.08), // after a head warning: drift on the dot above this (x viewport diagonal) -> recalibrate
+    headCheck: flag("headcheck", true), // warn at the red dot if the face is lost / head moved
     fakeFace: flag("fakeface", false), // testing only (with mouse=1): simulated camera frames, set window.__fakeFace
     driftCorrect: flag("drift", true), // use gaze on the red dot to correct the next picture's gaze (drift=0: record only)
     pipeId: q.get("expid") || DATAPIPE_EXPERIMENT_ID,
@@ -285,7 +283,7 @@ const VIDEOS = {
         on_load: () => {
           startHeadMonitor();
           if (round === 1) headBaseline = null;
-          if (round !== "extra" && attempt === 1) headDistanceOff = false;
+          if (attempt === 1) headDistanceOff = false;
           const none = { head_warning: false, head_problem: null, head_warning_ms: 0, head_override: false };
           const check = () => {
             const now = performance.now();
@@ -301,7 +299,6 @@ const VIDEOS = {
       conditional_function: () => CONFIG.headCheck && headEnabled(),
     };
   }
-  let needHeadRecal = false, extraRecalCount = 0;
 
   // ----- drift correction -----
   // Participants look at the red dot when they click it. The median gaze in the DRIFT_WINDOW ms before
@@ -409,15 +406,6 @@ const VIDEOS = {
       const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
       Object.assign(data, driftFromDot(g, data.click_t_trial, cx, cy));
       lastDrift = data;
-      // After a head warning, this dot (once they are back in position) decides whether to recalibrate:
-      // if the drift can't be measured or is too large, the old calibration no longer fits their new position.
-      if (data.head_warning && CONFIG.recalDrift > 0) {
-        const diag = Math.hypot(window.innerWidth, window.innerHeight);
-        data.recal_reason = !data.drift_ok ? "drift not measurable (" + data.drift_reason + ")"
-          : data.drift_offset_px > CONFIG.recalDrift * diag ? "drift too large" : null;
-        data.recal_needed = !!data.recal_reason;
-        if (data.recal_needed) needHeadRecal = true;
-      }
     },
   });
 
@@ -672,36 +660,6 @@ const VIDEOS = {
     return { timeline: steps };
   }
 
-  // Inserted after every red dot; runs only when the dot after a head warning showed too much drift.
-  // Ends with a new red dot, so the picture's drift correction comes from the new calibration.
-  function headRecal(r) {
-    return {
-      timeline: [
-        refullscreen("head recalibration"),
-        {
-          type: jsPsychHtmlButtonResponse,
-          stimulus: page(`<div class="friends">🐰🐸🦉</div>
-            <h2>The animals are back!</h2>
-            <p>You are doing great. Let's look at the animals one more time.</p>
-            <ol class="big-steps">
-              <li>Sit comfortably, centered, about an arm's length from the screen, and <strong>stay in that position</strong>.</li>
-              <li>Look at the <span class="red-dot"></span> <strong>red dot</strong> on each animal${untilGone}.</li>
-            </ol>`, "center"),
-          choices: ["Start"],
-          data: { phase: "head_recalibration_intro" },
-        },
-        ...calibrationAttempts("extra"),
-        fixation("encoding", r),
-      ],
-      conditional_function: () => {
-        if (!needHeadRecal) return false;
-        needHeadRecal = false;
-        extraRecalCount++;
-        return true;
-      },
-    };
-  }
-
   function cameraPermission() {
     return {
       type: jsPsychHtmlButtonResponse,
@@ -907,6 +865,8 @@ const VIDEOS = {
   }
 
   let practiceStarted = false;
+  let askExit = false, exitedEarly = false; // "Exit early" on a break screen
+  let firstBreak = null, lastSkippable = null; // the part of the timeline that "Exit early" skips
   for (const r of rows) {
     switch (r.display) {
       case "Start":
@@ -1029,13 +989,13 @@ const VIDEOS = {
       case "Encoding":
         if (CONFIG.fixationMs > 0) {
           timeline.push(fixation("encoding", r));
-          timeline.push(headRecal(r));
         }
         timeline.push(pictureTrial(r, "encoding"));
         timeline.push(interestTrial(r, "encoding"));
         break;
 
       case "Break":
+        if (firstBreak === null) firstBreak = timeline.length;
         timeline.push({
           type: jsPsychHtmlButtonResponse,
           stimulus: () =>
@@ -1044,12 +1004,31 @@ const VIDEOS = {
             <p>You have finished <strong>part ${block} of ${nBlocks}</strong>.</p>
             <p>Rest your eyes for a moment. When you continue, you will do a quick calibration with the animals,
             so please return to the <strong>same position</strong> as before.</p>`, "center"),
-          choices: ["Continue"],
+          choices: ["Continue", "Exit early"],
+          button_html: (choice, i) => `<button class="jspsych-btn${i === 1 ? " exit-btn" : ""}">${choice}</button>`,
           data: { phase: "break" },
           on_finish: (data) => {
             data.block = block;
             block++;
+            askExit = data.response === 1;
           },
+        });
+        // "Exit early" asks once more, so an accidental click doesn't end the study.
+        timeline.push({
+          timeline: [{
+            type: jsPsychHtmlButtonResponse,
+            stimulus: page(`<div class="friends">👋</div>
+              <h2>Do you want to stop now?</h2>
+              <p>That is okay. Your answers so far will be saved.</p>`, "center"),
+            choices: ["No, keep going", "Yes, stop"],
+            data: { phase: "exit_confirm" },
+            on_finish: (data) => {
+              exitedEarly = data.response === 1;
+              data.exited_early = exitedEarly;
+              data.block = block - 1; // the last finished part
+            },
+          }],
+          conditional_function: () => askExit,
         });
         break;
 
@@ -1058,10 +1037,19 @@ const VIDEOS = {
           timeline.push({ type: jsPsychFullscreen, fullscreen_mode: false, delay_after: 0, data: { phase: "fullscreen_exit" } });
         }
         timeline.push(video("end", "Thank you"));
+        lastSkippable = timeline.length;
         break;
 
       default:
         if (r.display) console.warn("Unknown display in spreadsheet:", r.display);
+    }
+  }
+
+  // After "Exit early", skip everything up to the final save screen (but still leave full screen).
+  if (firstBreak !== null) {
+    for (let i = firstBreak; i < (lastSkippable ?? timeline.length); i++) {
+      if (timeline[i].data && timeline[i].data.phase === "fullscreen_exit") continue;
+      timeline[i] = { timeline: [timeline[i]], conditional_function: () => !exitedEarly };
     }
   }
 
@@ -1099,7 +1087,7 @@ const VIDEOS = {
       const msg = USE_PIPE
         ? "Press <strong>Finish</strong> to save your data, and keep this page open until it says the data are saved."
         : "Please download your data file.";
-      return page(`<h1>Thank you!</h1><p>The study is complete. ${msg}</p>
+      return page(`<h1>Thank you!</h1><p>${exitedEarly ? "You can stop here." : "The study is complete."} ${msg}</p>
         ${CONFIG.debug ? `<dl class="summary">${rowsHtml.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>` : ""}`);
     },
     choices: [USE_PIPE ? "Finish" : "Download data"],
@@ -1123,11 +1111,12 @@ const VIDEOS = {
       const ok = fx.filter((r) => r.drift_ok);
       data.drift_n_ok = ok.length;
       data.drift_n_trials = fx.length;
+      data.exited_early = exitedEarly;
+      data.n_pictures_seen = jsPsych.data.get().filter({ phase: "encoding" }).count();
       data.head_warnings = fx.filter((r) => r.head_warning).length;
       const checks = jsPsych.data.get().filter({ phase: "head_check" }).values();
       data.head_warnings_calibration = checks.filter((r) => r.head_warning).length;
       data.head_overrides = [...fx, ...checks].filter((r) => r.head_override).length;
-      data.head_recalibrations = extraRecalCount;
       data.n_head_moved_trials = jsPsych.data.get().filter({ phase: "encoding" }).values().filter((r) => r.head_moved).length;
       data.drift_median_offset_px = ok.length ? median(ok.map((r) => r.drift_offset_px)) : null;
       if (!USE_PIPE) save();
