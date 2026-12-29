@@ -26,12 +26,12 @@ var jsPsychAnimalCalibration = (function (jspsych) {
     [10, 10], [50, 10], [90, 10],
     [10, 50], [50, 50], [90, 50],
     [10, 90], [50, 90], [90, 90],
-    [30, 30], [70, 30], [30, 70], [70, 70],
   ];
+  // The check is about left vs right (what the task measures), so there are no centre points.
   const VAL_POINTS = [
-    [20, 20], [50, 20], [80, 20],
-    [20, 50], [50, 50], [80, 50],
-    [20, 80], [50, 80], [80, 80],
+    [20, 20], [80, 20],
+    [20, 50], [80, 50],
+    [20, 80], [80, 80],
   ];
   const ANIMALS = ["🐶", "🐱", "🐰", "🐸", "🦉", "🐻", "🐼", "🦊", "🐯", "🐷", "🐵", "🦁", "🐨", "🐮", "🐥"];
 
@@ -40,7 +40,7 @@ var jsPsychAnimalCalibration = (function (jspsych) {
     version: "1.0.0",
     parameters: {
       mode: { type: P.SELECT, options: ["calibrate", "validate"], default: "calibrate" },
-      /** [x, y] pairs in percent of the window. Default: 13 to calibrate, 9 to validate. */
+      /** [x, y] pairs in percent of the window. Default: 9 to calibrate, 6 to validate. */
       points: { type: P.COMPLEX, default: null },
       randomize_order: { type: P.BOOL, default: true },
       /** Time from the animal appearing until recording starts, so the eyes can land. */
@@ -82,6 +82,8 @@ var jsPsychAnimalCalibration = (function (jspsych) {
       average_offset: { type: P.COMPLEX },
       percent_in_roi: { type: P.FLOAT, array: true },
       percent_correct_half: { type: P.FLOAT },
+      percent_correct_left: { type: P.FLOAT },
+      percent_correct_right: { type: P.FLOAT },
       percent_correct_half_by_point: { type: P.FLOAT, array: true },
       median_error_px: { type: P.FLOAT },
       median_error_viewport: { type: P.FLOAT },
@@ -332,8 +334,12 @@ var jsPsychAnimalCalibration = (function (jspsych) {
             return round1((100 * ok) / rows.length);
           });
           const lateral = halfByPoint.filter((v) => v !== null);
+          const leftPts = halfByPoint.filter((v, i) => v !== null && points[i][0] < 50);
+          const rightPts = halfByPoint.filter((v, i) => v !== null && points[i][0] > 50);
           Object.assign(data, {
             percent_correct_half: lateral.length ? round1(mean(lateral)) : null,
+            percent_correct_left: leftPts.length ? round1(mean(leftPts)) : null, // pass rule: both sides
+            percent_correct_right: rightPts.length ? round1(mean(rightPts)) : null,
             percent_correct_half_by_point: halfByPoint,
             raw_gaze: rawGaze,
             average_offset: offsets,
@@ -342,7 +348,7 @@ var jsPsychAnimalCalibration = (function (jspsych) {
             ),
             median_error_px: median(errs),
             median_error_viewport: errs.length ? median(errs) / diag : null,
-            median_error_width: errs.length ? median(errs) / window.innerWidth : null, // share of screen width (pass rule)
+            median_error_width: errs.length ? median(errs) / window.innerWidth : null, // share of screen width
             viewport_width: window.innerWidth,
             viewport_height: window.innerHeight,
             samples_per_sec: mi ? 1000 / mi : null,

@@ -16,7 +16,7 @@ The order of screens comes from `lists/encoding_CB1.csv` (one row per screen, `d
 | Start_Encoding | video `4_BeginEnc` |
 | ET_instr | eye-tracking instructions, camera check, 15 s timing check |
 | Cal_instr | narrated calibration video (`videos/calibration_instructions.mp4`, 73 s, captions); `calvideo=0` uses 4 text pages instead |
-| Calibration | animal calibration (13 points), then validation (9 points), repeated (up to 3 attempts in total) while error > `maxerr` |
+| Calibration | animal calibration (9 points across the screen), then validation (3 points on the left, 3 on the right). Passes if at least `minhalf`% of gaze is on the correct half on **both** sides; otherwise one more attempt, and then the better of the two is used |
 | Encoding_Instructions | main-task instructions |
 | Encoding | centre dot (black → red, participant clicks it), picture **5 s** (gaze recorded), then "Would you be interested in learning more about this picture?" 👍 / 👎 |
 | Break | rest screen (every 15 pictures), followed by a quick recalibration. **Exit early** asks "Do you want to stop now?"; "Yes, stop" goes straight to the save screen (`exit_confirm` row; `exited_early` and `n_pictures_seen` on the `end` row) |
@@ -42,11 +42,11 @@ The webcam needs http://localhost or https.
 | `calvideo=0` | on | text calibration instructions instead of the narrated video |
 | `skipvideos=1` | off | Continue is active while videos play (piloting) |
 | `duration` | 5000 | picture duration (ms) |
-| `attempts` | 3 | calibration attempts per round: if validation fails, calibrate again, up to this many times, then continue |
+| `attempts` | 2 | calibration attempts per round: if validation fails, calibrate again, up to this many times, then continue with the best attempt |
 | `headcheck` | on | warn at the red dot if the face is lost or the head moved closer/farther (`headcheck=0` = record only) |
 | `drift` | on | correct each picture's gaze using the gaze on the red dot (`drift=0` = record only) |
 | `fixation` | 1000 | how long the centre dot stays black before turning red (ms; 0 = skip the dot screen). The participant clicks the red dot to see the picture; `rt` (red → click), `early_clicks`, `click_x/y` are saved on the `*_fixation` rows |
-| `maxerr` | 0.15 | recalibrate if the median validation error > this × screen width (`median_error_width`) |
+| `minhalf` | 85 | calibration passes if at least this % of gaze is on the correct screen half for the left animals **and** for the right animals |
 | `timesync=0` | on | skip the timing check |
 | `fullscreen=0` | on | don't go fullscreen |
 | `save=local` | off | download the file instead of sending it to DataPipe |
@@ -64,12 +64,14 @@ Quick pilot without a webcam: `?pid=TEST&mouse=1&skipvideos=1&save=local`
   `valid_trial` (≥50% of the 5 s tracked), and `interest` / `interest_rt`.
   Looking time = time from each gaze sample to the next, capped at 100 ms, so tracking dropouts aren't counted (see `js/gaze-measures.js`).
 - **Summary** on the `end` row: `gaze_summary` (valid trials, overall and by emotion, object side, condition and interest),
-  `percent_correct_half_by_round` (last attempt of each round),
+  `percent_correct_half_by_round` (the attempt used in each round),
   plus `mean_prop_object_side`, `mean_prop_object_side_neg`, `mean_prop_object_side_neu`, `mean_prop_left`, `n_valid_trials`.
 - `encoding_interest` / `practice_interest`: `interest` (yes/no), `rt`, plus the same item columns.
-- `calibration` / `validation` (`calibration_round`, `attempt`): `median_error_px`, `median_error_width` (pass rule), `median_error_viewport`,
+- `calibration` / `validation` (`calibration_round`, `attempt`): `median_error_px`, `median_error_width`, `median_error_viewport`,
   `percent_in_roi` (% of samples within 150 px of each animal), `percent_correct_half` (for animals left or right of centre:
-  % of samples on the same screen half; centre animals excluded; off-screen counts as wrong) and `percent_correct_half_by_point`, `raw_gaze`, `samples_per_sec`.
+  % of samples on the same screen half; centre animals excluded; off-screen counts as wrong) and `percent_correct_half_by_point`,
+  `percent_correct_left` / `percent_correct_right` (pass rule), `calibration_used` (this attempt was used for the pictures), `raw_gaze`, `samples_per_sec`.
+- `calibration_choice` (end of each round): `attempt_used`, `n_attempts`, `calibration_passed`, `calibration_restored` (went back to an earlier attempt).
 - `video`: which video, how many times it was watched (one row per viewing).
 
 Every row has `participant_id` / `username`. Saved to Google Drive by DataPipe as
@@ -89,7 +91,7 @@ and the animation is in `scenes.html`. To change the wording or the voice:
 - `Images/`, `videos/`: stimuli
 
 ## Before collecting data
-- `maxerr` is 15% of screen width; check it against pilot data.
+- `minhalf` is 85%; check it against pilot data.
 - Run one real session and check that the file appears in Google Drive.
 
 ### Drift correction (red dot)

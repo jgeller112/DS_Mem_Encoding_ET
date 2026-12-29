@@ -8,7 +8,7 @@
  *   Start_Encoding        video 4_BeginEnc
  *   ET_instr              eye-tracking instructions → camera check → timing check
  *   Cal_instr             step-by-step calibration instructions
- *   Calibration           animal calibration → validation (→ one retry if poor). After a break: reminder first.
+ *   Calibration           animal calibration → validation (→ one retry if poor, then the better try is used). After a break: reminder first.
  *   Encoding_Instructions instructions for the main task
  *   Encoding              click red dot → picture 5 s (gaze recorded) → interest question (👍 / 👎)
  *   Break                 rest screen
@@ -25,10 +25,10 @@
  *   skipvideos=1   Continue button is active while videos play (piloting)
  *   duration=ms    picture duration (default 5000)
  *   headcheck=0    no head/face warnings at the red dot (face-lost time and distance are still recorded)
- *   attempts=N     calibration attempts per round if validation fails (default 3)
+ *   attempts=N     calibration attempts per round if validation fails (default 2)
  *   drift=0        record the gaze offset on the red dot but don't correct the picture's gaze (default: correct)
  *   fixation=ms    time the centre dot stays black before turning red (default 1000; 0 = no dot screen)
- *   maxerr=x       recalibrate if the median validation error > x × screen width (default 0.15)
+ *   minhalf=N      calibration passes if at least N% of gaze is on the correct half for BOTH the left and the right animals (default 85)
  *   timesync=0     skip the screen/camera timing check
  *   fullscreen=0   stay in a window
  *   save=local     download the data file instead of sending it to DataPipe
@@ -70,8 +70,8 @@ const VIDEOS = {
     fullscreen: flag("fullscreen", true),
     imageMs: num("duration", 5000),
     fixationMs: num("fixation", 1000),
-    maxError: num("maxerr", 0.15), // calibration passes if the median validation error is within this share of the screen WIDTH
-    maxAttempts: Math.max(1, num("attempts", 3)), // calibration attempts per round before moving on
+    minHalf: num("minhalf", 85), // calibration passes if this % of gaze is on the correct screen half, on the left AND on the right
+    maxAttempts: Math.max(1, num("attempts", 2)), // calibration attempts per round before moving on
     headCheck: flag("headcheck", true), // warn at the red dot if the face is lost / head moved
     fakeFace: flag("fakeface", false), // testing only (with mouse=1): simulated camera frames, set window.__fakeFace
     driftCorrect: flag("drift", true), // use gaze on the red dot to correct the next picture's gaze (drift=0: record only)
@@ -571,7 +571,9 @@ const VIDEOS = {
     type: jsPsychAnimalCalibration, gaze_source: GAZE, show_gaze: CONFIG.debug, manual_advance: CONFIG.manual,
     on_start: (trial) => { startHeadMonitor(); window.__calStart = performance.now(); },
     on_finish: (data) => {
-      if (data.phase !== "calibration" || !headEnabled()) return;
+      if (data.phase !== "calibration") return;
+      saveCalibration(data);
+      if (!headEnabled()) return;
       const hs = headStats(window.__calStart);
       if (data.calibration_round === 1 && hs.iod) headBaseline = hs.iod; // the reference for the whole session
       data.head_baseline_iod = hs.iod; // eye distance during this calibration
@@ -580,6 +582,24 @@ const VIDEOS = {
       data.head_distance_ok = !["too close", "too far"].includes(headProblem({ ...hs, ratio: data.head_distance_ratio }));
       data.face_found_prop = hs.faceProp;
     },
+  };
+  // Keep each try's calibration, so the better one can be used afterwards.
+  const savedCalibrations = {};
+  const calKey = (round, attempt) => round + "." + attempt;
+  const saveCalibration = (data) => {
+    const ext = jsPsych.extensions.saccade;
+    if (ext) savedCalibrations[calKey(data.calibration_round, data.attempt)] = ext.getCalibrationPoints();
+  };
+  // Put an earlier try back into the tracker: same gaze samples, fitted the same way.
+  const restoreCalibration = (round, attempt) => {
+    const ext = jsPsych.extensions.saccade;
+    const pts = savedCalibrations[calKey(round, attempt)];
+    if (!ext || !pts || !pts.length) return false;
+    const tracker = ext.getTracker();
+    tracker.clearCalibration();
+    for (const p of pts) tracker.addCalibrationPoint(p.target, p.embeddings, p.weights);
+    tracker.fitCalibration();
+    return true;
   };
   // Wording that depends on who paces the calibration.
   const untilGone = CONFIG.manual
@@ -592,22 +612,63 @@ const VIDEOS = {
   let calibrationRound = 0;
 
   // Calibrate + validate; if validation fails, try again, up to CONFIG.maxAttempts attempts in total.
-  // After the last attempt the study goes on regardless (the data show the attempts and their errors).
-  const failedValidation = (round) => {
-    const v = jsPsych.data.get().filter({ phase: "validation", calibration_round: round }).last(1).values()[0];
-    if (!v || v.median_error_width == null || v.median_error_width > CONFIG.maxError) return true;
-    // Also calibrate again if they moved out of position while calibrating.
-    const c = jsPsych.data.get().filter({ phase: "calibration", calibration_round: round }).last(1).values()[0];
-    return CONFIG.headCheck && !!c && c.head_distance_ok === false;
+  // Then the better try is used and the study goes on (the data show every try and which one was used).
+  const triesOf = (round) => {
+    const rows = (phase) => jsPsych.data.get().filter({ phase, calibration_round: round }).values();
+    return rows("validation").map((v) => {
+      const c = rows("calibration").find((r) => r.attempt === v.attempt);
+      const l = v.percent_correct_left, r = v.percent_correct_right;
+      return {
+        v, c, attempt: v.attempt,
+        score: l == null || r == null ? -1 : Math.min(l, r), // the worse side decides
+        inPlace: !(CONFIG.headCheck && c && c.head_distance_ok === false), // didn't move away while calibrating
+      };
+    });
   };
+  const failedValidation = (round) => {
+    const t = triesOf(round).pop();
+    return !t || !t.inPlace || t.score < CONFIG.minHalf;
+  };
+  const betterTry = (a, b) => // true if b is better than a
+    a.inPlace !== b.inPlace ? b.inPlace
+      : a.score !== b.score ? b.score > a.score
+        : (b.v.median_error_width ?? Infinity) < (a.v.median_error_width ?? Infinity);
+  // Ends every calibration round: use the better try.
+  const chooseCalibration = (round) => ({
+    type: jsPsychHtmlKeyboardResponse,
+    stimulus: "",
+    choices: "NO_KEYS",
+    trial_duration: 0,
+    data: { phase: "calibration_choice", calibration_round: round },
+    on_finish: (data) => {
+      const tries = triesOf(round);
+      if (!tries.length) return;
+      const best = tries.reduce((a, b) => (betterTry(a, b) ? b : a));
+      const isLast = best === tries[tries.length - 1];
+      let used = best;
+      data.calibration_restored = false;
+      if (!isLast && jsPsych.extensions.saccade) { // no tracker in mouse mode
+        data.calibration_restored = restoreCalibration(round, best.attempt);
+        if (!data.calibration_restored) used = tries[tries.length - 1]; // could not go back: the last try stays in use
+      }
+      tries.forEach((t) => { t.v.calibration_used = t === used; });
+      data.attempt_used = used.attempt;
+      data.n_attempts = tries.length;
+      data.percent_correct_left = used.v.percent_correct_left;
+      data.percent_correct_right = used.v.percent_correct_right;
+      data.calibration_passed = used.inPlace && used.score >= CONFIG.minHalf;
+      // The distance to compare with for the rest of the session belongs to the try that is used.
+      if (round === 1 && used.c && used.c.head_baseline_iod) headBaseline = used.c.head_baseline_iod;
+    },
+  });
   function calibrationAttempts(round) {
     const steps = [
       headGate(round, 1),
       { ...animalBase, mode: "calibrate", data: { phase: "calibration", calibration_round: round, attempt: 1 } },
       { ...animalBase, mode: "validate", data: { phase: "validation", calibration_round: round, attempt: 1 } },
     ];
-    if (CONFIG.mouse && !q.has("attempts")) return steps; // mouse testing: no retries unless attempts= is given
-    for (let attempt = 2; attempt <= CONFIG.maxAttempts; attempt++) {
+    const nTries = CONFIG.mouse && !q.has("attempts") ? 1 : CONFIG.maxAttempts; // mouse testing: no retries unless attempts= is given
+    for (let attempt = 2; attempt <= nTries; attempt++) {
       steps.push({
         timeline: [
           {
@@ -632,6 +693,7 @@ const VIDEOS = {
         conditional_function: () => failedValidation(round),
       });
     }
+    steps.push(chooseCalibration(round));
     return steps;
   }
 
@@ -1101,10 +1163,10 @@ const VIDEOS = {
       data.mean_prop_object_side_neg = s.by_emotion.neg ? s.by_emotion.neg.mean_prop_object_side : null;
       data.mean_prop_object_side_neu = s.by_emotion.neu ? s.by_emotion.neu.mean_prop_object_side : null;
       data.mean_prop_left = s.overall.mean_prop_left;
-      // Left/right calibration check: last attempt of each calibration round.
+      // Left/right calibration check: the attempt used in each calibration round.
       const vrows = jsPsych.data.get().filter({ phase: "validation" }).values();
       const lastPerRound = {};
-      for (const v of vrows) lastPerRound[v.calibration_round] = v;
+      for (const v of vrows) if (v.calibration_used !== false) lastPerRound[v.calibration_round] = v;
       data.percent_correct_half_by_round = Object.values(lastPerRound).map((v) => v.percent_correct_half);
       // Drift correction summary.
       const fx = jsPsych.data.get().filter({ phase: "encoding_fixation" }).values();
