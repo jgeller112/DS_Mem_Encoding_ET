@@ -40,6 +40,7 @@ The webcam needs http://localhost or https.
 | `debug=1` | off | gaze dot, camera diagnostics, summary at the end |
 | `manual` | on | each calibration animal waits until **SPACE** is pressed while the participant looks at its red dot (the participant presses it, or a researcher via Zoom remote control). `manual=0` = timed (each animal moves on by itself) |
 | `calvideo=0` | on | text calibration instructions instead of the narrated video |
+| `audiocheck=0` | on | skip the sound check at the start |
 | `skipvideos=1` | off | Continue is active while videos play (piloting) |
 | `duration` | 5000 | picture duration (ms) |
 | `attempts` | 2 | calibration attempts per round: if validation fails, calibrate again, up to this many times, then continue with the best attempt |
@@ -72,6 +73,8 @@ Quick pilot without a webcam: `?pid=TEST&mouse=1&skipvideos=1&save=local`
   % of samples on the same screen half; centre animals excluded; off-screen counts as wrong) and `percent_correct_half_by_point`,
   `percent_correct_left` / `percent_correct_right` (pass rule), `calibration_used` (this attempt was used for the pictures), `raw_gaze`, `samples_per_sec`.
 - `calibration_choice` (end of each round): `attempt_used`, `n_attempts`, `calibration_passed`, `calibration_restored` (went back to an earlier attempt).
+- `audio_check` (after the welcome page; one row per try): a voice says "Click on the dog / apple / car"; `target`, `answer`, `correct`,
+  `n_plays`, `audio_error`. Repeats until correct; after 2 misses "Continue anyway" appears. `audio_check_passed` is on every row.
 - `video`: which video, how many times it was watched (one row per viewing).
 
 Every row has `participant_id` / `username`. Saved to Google Drive by DataPipe as
@@ -86,6 +89,7 @@ and the animation is in `scenes.html`. To change the wording or the voice:
 
 ## Files
 - `js/experiment.js`: reads the spreadsheet and builds the timeline
+- `audio/`: the spoken clips for the sound check (macOS voice Allison)
 - `js/plugin-animal-calibration.js`: animal calibration and validation plugin for SaccadeJS
 - `lists/encoding_CB1.csv`: trial list (the `.jpg` names in the sheet map to the `.jpeg` files in `Images/`)
 - `Images/`, `videos/`: stimuli

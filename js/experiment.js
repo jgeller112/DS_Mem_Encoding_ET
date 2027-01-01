@@ -25,6 +25,7 @@
  *   skipvideos=1   Continue button is active while videos play (piloting)
  *   duration=ms    picture duration (default 5000)
  *   headcheck=0    no head/face warnings at the red dot (face-lost time and distance are still recorded)
+ *   audiocheck=0   skip the sound check at the start
  *   attempts=N     calibration attempts per round if validation fails (default 2)
  *   drift=0        record the gaze offset on the red dot but don't correct the picture's gaze (default: correct)
  *   fixation=ms    time the centre dot stays black before turning red (default 1000; 0 = no dot screen)
@@ -64,6 +65,7 @@ const VIDEOS = {
     mouse: flag("mouse", false),
     debug: flag("debug", false),
     skipVideos: flag("skipvideos", false),
+    audioCheck: flag("audiocheck", true), // "Click on the dog" at the start, to make sure they can hear the videos
     manual: flag("manual", true), // default: each animal waits for SPACE (participant, or researcher over Zoom); manual=0 = timed
     calVideo: flag("calvideo", true),
     timesync: flag("timesync", true),
@@ -722,6 +724,79 @@ const VIDEOS = {
     return { timeline: steps };
   }
 
+  // Sound check: a voice says "Click on the dog" (or apple / car) and they click the matching picture.
+  // The word is not written on the screen, so a correct click means they heard it. Repeats with another
+  // word until correct; after 2 wrong answers, "I can't hear it" twice, or a sound that won't play,
+  // it also offers help and "Continue anyway", so nobody gets stuck.
+  function audioCheck() {
+    const ITEMS = { dog: "🐶", apple: "🍎", car: "🚗" };
+    const words = jsPsych.randomization.shuffle(Object.keys(ITEMS));
+    const sounds = Object.fromEntries(words.map((w) => {
+      const a = new Audio(`audio/hear_${w}.m4a`);
+      a.preload = "auto";
+      return [w, a];
+    }));
+    let attempt = 0, misses = 0, done = false;
+    return {
+      timeline: [{
+        type: jsPsychHtmlButtonResponse,
+        stimulus: () => page(`<div class="friends">🔊</div>
+          <h2>${attempt === 0 ? "Let's check your sound" : "Let's try one more time"}</h2>
+          <p>${attempt === 0 ? "" : "Please turn your sound up. "}Press <strong>Play</strong> and listen. Then click the picture you hear.</p>
+          <p><button type="button" class="jspsych-btn" id="ac-play">▶ Play</button></p>
+          <p id="ac-status" class="note" style="display:none"></p>`, "center"),
+        choices: () => jsPsych.randomization.shuffle(Object.keys(ITEMS)),
+        button_html: (w) => `<button class="jspsych-btn thumb-btn" data-word="${w}" aria-label="${w}" disabled><span class="thumb">${ITEMS[w]}</span></button>`,
+        data: { phase: "audio_check" },
+        on_load: () => {
+          const target = words[attempt % words.length];
+          const sound = sounds[target];
+          const info = (window.__audioCheck = { target, plays: 0, error: null, answer: null });
+          const root = jsPsych.getDisplayElement();
+          const play = root.querySelector("#ac-play"), status = root.querySelector("#ac-status");
+          const pics = [...root.querySelectorAll(".thumb-btn")];
+          const finish = (answer) => { info.answer = answer; sound.pause(); jsPsych.finishTrial({ rt: Math.round(performance.now() - t0) }); };
+          const t0 = performance.now();
+          const extra = document.createElement("p");
+          extra.innerHTML = `<button type="button" class="jspsych-btn exit-btn" id="ac-cant" style="display:none">I can't hear it</button>
+            <button type="button" class="jspsych-btn exit-btn" id="ac-skip" style="display:none">Continue anyway</button>`;
+          root.appendChild(extra);
+          const cant = extra.querySelector("#ac-cant"), skip = extra.querySelector("#ac-skip");
+          const offerHelp = (text) => { status.style.display = ""; status.textContent = text; skip.style.display = ""; };
+          if (misses >= 2) offerHelp("Please ask the researcher for help with the sound.");
+          play.addEventListener("click", async () => {
+            play.disabled = true;
+            try {
+              sound.currentTime = 0;
+              await sound.play();
+              info.plays++;
+              play.textContent = "▶ Play again";
+              cant.style.display = "";
+              pics.forEach((b) => (b.disabled = false));
+            } catch (e) {
+              info.error = String((e && e.name) || e);
+              offerHelp("The sound could not be played. Please ask the researcher for help.");
+            }
+            play.disabled = false;
+          });
+          // Use our own finish, so the data say what was clicked.
+          pics.forEach((b) => b.addEventListener("click", (e) => { e.stopImmediatePropagation(); finish(b.dataset.word); }, true));
+          cant.addEventListener("click", () => finish("cannot hear"));
+          skip.addEventListener("click", () => finish("continue anyway"));
+        },
+        on_finish: (data) => {
+          const i = window.__audioCheck;
+          attempt++;
+          Object.assign(data, { attempt, target: i.target, answer: i.answer, correct: i.answer === i.target, n_plays: i.plays, audio_error: i.error });
+          if (!data.correct) misses++;
+          done = data.correct || i.answer === "continue anyway";
+          jsPsych.data.addProperties({ audio_check_passed: data.correct });
+        },
+      }],
+      loop_function: () => !done,
+    };
+  }
+
   function cameraPermission() {
     return {
       type: jsPsychHtmlButtonResponse,
@@ -946,6 +1021,7 @@ const VIDEOS = {
           choices: ["Start"],
           data: { phase: "welcome" },
         });
+        if (CONFIG.audioCheck) timeline.push(audioCheck());
         // Ask for the camera now, before full screen: the browser's permission pop-up would
         // otherwise throw the participant out of full screen later. The answer is remembered
         // for the rest of the visit, so SaccadeJS does not ask again.

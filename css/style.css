@@ -183,7 +183,7 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
   border: 3px solid #ddd;
   transition: transform 120ms, border-color 120ms;
 }
-.thumb-btn:hover { transform: scale(1.05); border-color: #2a6df4; }
+.thumb-btn:not(:disabled):hover { transform: scale(1.05); border-color: #2a6df4; }
 .thumb { font-size: 120px; line-height: 1; }
 
 /* ---------- videos ---------- */
