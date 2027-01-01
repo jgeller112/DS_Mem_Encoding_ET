@@ -28,7 +28,7 @@
  *   attempts=N     calibration attempts per round if validation fails (default 2)
  *   drift=0        record the gaze offset on the red dot but don't correct the picture's gaze (default: correct)
  *   fixation=ms    time the centre dot stays black before turning red (default 1000; 0 = no dot screen)
- *   minhalf=N      calibration passes if at least N% of gaze is on the correct half for BOTH the left and the right animals (default 85)
+ *   minhalf=N      calibration passes if at least N% of gaze is on the correct half for BOTH the left and the right animals (default 80)
  *   timesync=0     skip the screen/camera timing check
  *   fullscreen=0   stay in a window
  *   save=local     download the data file instead of sending it to DataPipe
@@ -70,7 +70,7 @@ const VIDEOS = {
     fullscreen: flag("fullscreen", true),
     imageMs: num("duration", 5000),
     fixationMs: num("fixation", 1000),
-    minHalf: num("minhalf", 85), // calibration passes if this % of gaze is on the correct screen half, on the left AND on the right
+    minHalf: num("minhalf", 80), // calibration passes if this % of gaze is on the correct screen half, on the left AND on the right
     maxAttempts: Math.max(1, num("attempts", 2)), // calibration attempts per round before moving on
     headCheck: flag("headcheck", true), // warn at the red dot if the face is lost / head moved
     fakeFace: flag("fakeface", false), // testing only (with mouse=1): simulated camera frames, set window.__fakeFace

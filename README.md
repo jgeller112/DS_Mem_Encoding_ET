@@ -46,7 +46,7 @@ The webcam needs http://localhost or https.
 | `headcheck` | on | warn at the red dot if the face is lost or the head moved closer/farther (`headcheck=0` = record only) |
 | `drift` | on | correct each picture's gaze using the gaze on the red dot (`drift=0` = record only) |
 | `fixation` | 1000 | how long the centre dot stays black before turning red (ms; 0 = skip the dot screen). The participant clicks the red dot to see the picture; `rt` (red → click), `early_clicks`, `click_x/y` are saved on the `*_fixation` rows |
-| `minhalf` | 85 | calibration passes if at least this % of gaze is on the correct screen half for the left animals **and** for the right animals |
+| `minhalf` | 80 | calibration passes if at least this % of gaze is on the correct screen half for the left animals **and** for the right animals |
 | `timesync=0` | on | skip the timing check |
 | `fullscreen=0` | on | don't go fullscreen |
 | `save=local` | off | download the file instead of sending it to DataPipe |
@@ -91,7 +91,7 @@ and the animation is in `scenes.html`. To change the wording or the voice:
 - `Images/`, `videos/`: stimuli
 
 ## Before collecting data
-- `minhalf` is 85%; check it against pilot data.
+- `minhalf` is 80%; check it against pilot data.
 - Run one real session and check that the file appears in Google Drive.
 
 ### Drift correction (red dot)
